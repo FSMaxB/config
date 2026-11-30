@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { configuredAgentDirectory } from "./agent-directory.ts";
 import { findAncestorWith } from "./repo.ts";
 
 // Short enough that a binary installed mid-session is picked up without a restart.
@@ -17,7 +17,7 @@ export function locateBinary(name: string, fallbackNames: readonly string[] = []
   if (cached?.kind === "missing" && now() - cached.since < MISSING_RETRY_MILLISECONDS) throw notAvailable(name);
 
   // pi's own tool downloader puts binaries here, so prefer it before the PATH.
-  const downloaded = join(homedir(), ".pi", "agent", "bin", name);
+  const downloaded = join(configuredAgentDirectory(), "bin", name);
   const candidates = existsSync(downloaded)
     ? [downloaded, name, ...fallbackNames]
     : [name, ...fallbackNames];

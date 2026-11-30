@@ -234,7 +234,7 @@ function createRuntime(pi: ExtensionAPI, platform: Platform): Runtime {
     },
     baselinePolicy: () => currentPolicy(),
     toolchainRead: () => settings?.toolchainRead ?? [],
-    secretPaths: () => secretPaths(homedir()),
+    secretPaths: () => secretPaths(homedir(), getAgentDir()),
     repositoryRoot: async () => await resolveThroughSymlinks(findRepositoryRoot()),
     async profileEnvironment(base, profiles) { return profileEnvironment(base, profiles, await profileInputs()); },
   });
@@ -379,7 +379,7 @@ function createRuntime(pi: ExtensionAPI, platform: Platform): Runtime {
   // Without vcs the repository stays a plain subtree allow, which the recorder wants: it traces without the generated VCS globs.
   function policyOptions(vcs: VcsWriteRules | undefined, secretRead: readonly PathSelector[]): PolicyOptions {
     if (!settings) throw new Error("Sandbox settings are not loaded.");
-    return { platform: platform, homeDirectory: homedir(), toolchainRead: settings.toolchainRead, extraDenyRead: settings.extraDenyRead, vcs, secretRead };
+    return { platform: platform, homeDirectory: homedir(), agentDirectory: getAgentDir(), toolchainRead: settings.toolchainRead, extraDenyRead: settings.extraDenyRead, vcs, secretRead };
   }
 
   // Scanned per command: git and jj create and remove entries inside their directories all the time.
@@ -528,7 +528,7 @@ function createRuntime(pi: ExtensionAPI, platform: Platform): Runtime {
   }
 
   async function resolveViolations(violations: readonly { line: string }[], promptsLeft: number, profileNames: readonly string[], durations: readonly Duration[]): Promise<{ outcomes: ViolationOutcome[]; promptsUsed: number }> {
-    const secrets = secretPaths(homedir());
+    const secrets = secretPaths(homedir(), getAgentDir());
     const parsed = pathViolations(violations.map(({ line }) => line));
     const outcomes: ViolationOutcome[] = [];
     for (const [index, violation] of parsed.entries()) {
