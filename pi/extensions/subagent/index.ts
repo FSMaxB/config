@@ -11,7 +11,7 @@ import type { AgentToolResult, ThinkingLevel } from "@earendil-works/pi-agent-co
 import type { Api, Message, Model, ModelThinkingLevel, Usage } from "@earendil-works/pi-ai";
 import { clampThinkingLevel, getSupportedThinkingLevels, StringEnum } from "@earendil-works/pi-ai";
 import { getAgentDir, getMarkdownTheme } from "@earendil-works/pi-coding-agent";
-import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, KeybindingHints, Theme } from "@earendil-works/pi-coding-agent";
 import { Container, Markdown, Spacer, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { formatDuration, shortenPath } from "../lib/format.ts";
@@ -397,7 +397,7 @@ export default function (pi: ExtensionAPI): void {
         else if (displayItems.length === 0) text += `\n${theme.fg("muted", running ? "(running...)" : "(no output)")}`;
         else {
           text += `\n${renderCollapsedItems(displayItems, COLLAPSED_ITEM_COUNT, "collapsed", theme)}`;
-          if (displayItems.length > COLLAPSED_ITEM_COUNT) text += `\n${theme.fg("muted", "(Ctrl+O to expand)")}`;
+          if (displayItems.length > COLLAPSED_ITEM_COUNT) text += `\n${expandHint(context, theme)}`;
         }
         const footer = formatRunFooter(formatUsageStats(single.usage), durationMs);
         if (footer) text += `\n${theme.fg("dim", footer)}`;
@@ -467,7 +467,7 @@ export default function (pi: ExtensionAPI): void {
         const footer = formatRunFooter(formatUsageStats(aggregateUsage(details.results)), durationMs);
         if (footer) text += `\n\n${theme.fg("dim", `Total: ${footer}`)}`;
       }
-      if (!expanded) text += `\n${theme.fg("muted", "(Ctrl+O to expand)")}`;
+      if (!expanded) text += `\n${expandHint(context, theme)}`;
       return new Text(text, 0, 0);
     },
   });
@@ -987,6 +987,10 @@ function renderCollapsedItems(
     }
   }
   return text.trimEnd();
+}
+
+function expandHint(hints: KeybindingHints, theme: Theme): string {
+  return `${theme.fg("muted", "(")}${hints.keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
 }
 
 // One task in an expanded view: a caller-formatted header, the task text, any tool calls, the
