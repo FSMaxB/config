@@ -1,14 +1,14 @@
 import { appendFile, mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { configuredAgentDirectory } from "../lib/agent-directory.ts";
 import { errorCode, errorMessage } from "../lib/errors.ts";
 import { BYTES_PER_MEBIBYTE, MILLISECONDS_PER_DAY } from "../lib/units.ts";
 import { isRecord } from "../lib/untyped.ts";
 import { MarkerEvent, RECORD_VERSION } from "./records.ts";
 import type { LogRecord, MarkerRecord } from "./records.ts";
 
-export function cacheDebugDirectory(home: string = homedir()): string {
-  return join(home, ".pi", "agent", "cache-debug");
+export function cacheDebugDirectory(agentDirectory: string = configuredAgentDirectory()): string {
+  return join(agentDirectory, "cache-debug");
 }
 
 // A busy session writes a few MiB a day; the cap only stops a runaway session from filling the disk.

@@ -11,6 +11,7 @@ import { vcsWriteRules } from "./vcs-policy.ts";
 import type { VcsLayout } from "./vcs-policy.ts";
 
 const HOME = "/Users/max";
+const AGENT_DIRECTORY = `${HOME}/.pi/agent`;
 
 test("the repository tree is readable and writable", () => {
   // arrange
@@ -64,7 +65,22 @@ test("secrets stay denied even when a grant allows the whole home directory", ()
 
   // assert
   assert.ok(config.allowRead?.includes(HOME));
-  for (const secret of secretPaths(HOME)) {
+  for (const secret of secretPaths(HOME, AGENT_DIRECTORY)) {
+    assert.ok(config.denyRead.includes(secret), `${secret} must be denied for reads`);
+    assert.ok(config.denyWrite.includes(secret), `${secret} must be denied for writes`);
+  }
+});
+
+test("credentials in a moved agent directory and in the default one stay denied", () => {
+  // arrange
+  const effective = policy({ read: { allow: [tree(HOME), tree("/work")] }, write: { allow: [tree(HOME), tree("/work")] } });
+  const expectedSecrets = ["/work/pi-profile/auth.json", `${HOME}/.pi/agent/auth.json`];
+
+  // act
+  const config = filesystemConfig(effective, options({ agentDirectory: "/work/pi-profile" }));
+
+  // assert
+  for (const secret of expectedSecrets) {
     assert.ok(config.denyRead.includes(secret), `${secret} must be denied for reads`);
     assert.ok(config.denyWrite.includes(secret), `${secret} must be denied for writes`);
   }
@@ -81,7 +97,7 @@ test("a read grant above the home directory replaces the home and user-root deni
   assert.ok(!config.denyRead.includes("/Users"));
   assert.ok(!config.denyRead.includes(HOME));
   assert.ok(config.denyRead.includes("/Volumes"));
-  for (const secret of secretPaths(HOME)) assert.ok(config.denyRead.includes(secret), `${secret} must stay denied for reads`);
+  for (const secret of secretPaths(HOME, AGENT_DIRECTORY)) assert.ok(config.denyRead.includes(secret), `${secret} must stay denied for reads`);
 });
 
 test("a glob read grant above the home directory keeps the home deny", () => {
@@ -335,7 +351,7 @@ test("the jj lock files of plan mode add no VCS denies", () => {
 });
 
 function options(overrides: Partial<PolicyOptions> = {}): PolicyOptions {
-  return { platform: "darwin", homeDirectory: HOME, toolchainRead: [`${HOME}/.cargo`], extraDenyRead: [], vcs: undefined, secretRead: [], ...overrides };
+  return { platform: "darwin", homeDirectory: HOME, agentDirectory: AGENT_DIRECTORY, toolchainRead: [`${HOME}/.cargo`], extraDenyRead: [], vcs: undefined, secretRead: [], ...overrides };
 }
 
 function policy(overrides: { read?: Partial<EffectivePolicy["read"]>; write?: Partial<EffectivePolicy["write"]> } = {}): EffectivePolicy {

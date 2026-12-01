@@ -13,8 +13,8 @@ import type { Platform } from "./platform.ts";
 import { unique } from "./settings-values.ts";
 
 export function filesystemConfig(policy: EffectivePolicy, options: PolicyOptions): FilesystemConfig {
-  const { platform, homeDirectory, toolchainRead, extraDenyRead } = options;
-  const secrets = secretPaths(homeDirectory);
+  const { platform, homeDirectory, agentDirectory, toolchainRead, extraDenyRead } = options;
+  const secrets = secretPaths(homeDirectory, agentDirectory);
   const keepsSecretsDenied = (selector: PathSelector) => !secrets.some((secret) => mayExposeSecret(selector, secret));
   const writeAllow = replaceRepositoryAllow(policy.write.allow, options.vcs)
     .filter((selector) => platform === "darwin" || selector.kind !== "glob")
@@ -83,12 +83,20 @@ function reachesVcsDirectory(selector: PathSelector, directory: string): boolean
   return contains(selector.base, directory) && globMayReach(selector.pattern.split("/"), relative(selector.base, directory).split(sep));
 }
 
-export function secretPaths(homeDirectory: string): string[] {
-  const relativePaths = [
+// The files in pi's agent directory that hold credentials.
+const AGENT_SECRET_FILES = ["auth.json", "models.json", "claude-bridge.json"];
+
+export function secretPaths(homeDirectory: string, agentDirectory: string): string[] {
+  const homeRelativePaths = [
     ".ssh", ".aws", ".gnupg", ".netrc", ".npmrc", ".config/gh", ".docker/config.json", ".kube", ".cargo/credentials.toml",
-    ".pi/agent/auth.json", ".pi/agent/models.json", ".pi/agent/claude-bridge.json", ".claude/.credentials.json", "Library/Keychains",
+    ".claude/.credentials.json", "Library/Keychains",
   ];
-  return relativePaths.map((relativePath) => join(homeDirectory, relativePath));
+  // The default directory's credentials still exist when --agent-dir or PI_CODING_AGENT_DIR moves the agent directory.
+  const agentDirectories = unique([join(homeDirectory, ".pi", "agent"), agentDirectory]);
+  return [
+    ...homeRelativePaths.map((relativePath) => join(homeDirectory, relativePath)),
+    ...agentDirectories.flatMap((directory) => AGENT_SECRET_FILES.map((file) => join(directory, file))),
+  ];
 }
 
 // srt lets an allow at or under a deny win, and a glob allow beat a literal deny: macOS re-applies a literal
@@ -146,6 +154,7 @@ function writeDenyPath(selector: PathSelector, platform: PolicyOptions["platform
 export interface PolicyOptions {
   platform: Platform;
   homeDirectory: string;
+  agentDirectory: string;
   toolchainRead: string[];
   extraDenyRead: string[];
   // Without it the repository stays a plain subtree allow.

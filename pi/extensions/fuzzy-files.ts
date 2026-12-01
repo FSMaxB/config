@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, join } from "node:path";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
   fuzzyFilter,
@@ -41,7 +41,7 @@ export default function (pi: ExtensionAPI): void {
     if (!context.hasUI) return;
 
     const fd = await resolveBinary(pi, [
-      join(homedir(), ".pi", "agent", "bin", "fd"),
+      join(getAgentDir(), "bin", "fd"),
       "fd",
       "fdfind",
     ]);
