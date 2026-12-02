@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { sanitizeDisplayText } from "./format.ts";
+import { postLinuxNotification } from "./linux-notification.ts";
 import { shellQuote } from "./panes.ts";
 
 // One line of a macOS notification banner holds about this many characters.
@@ -38,7 +39,7 @@ function notify(title: string, body: string, environment: NodeJS.ProcessEnv): vo
       notifyMacOs(title, body, environment);
       break;
     case "linux":
-      execFile("notify-send", ["--app-name=Pi", title, body], () => {});
+      postLinuxNotification(title, body, environment);
       break;
     case "win32":
       execFile(
