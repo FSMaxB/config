@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { floatingPaneCommands, shellQuote } from "./panes.ts";
 import {
+  SessionComments,
   advanceQuiet,
-  formatComments,
+  parseComment,
   pickNewSession,
   quietElapsed,
 } from "./tuicr-session.ts";
@@ -117,7 +118,7 @@ test("formatComments renders a review-level comment without a path as review-lev
   const comments = [comment({ path: undefined, location: "review", comment_type: "none" })];
 
   // act
-  const formatted = formatComments(comments);
+  const formatted = new SessionComments(comments, new Set()).formatAll();
 
   // assert
   assert.match(formatted, /review-level/);
@@ -130,7 +131,7 @@ test("formatComments renders a line comment as path:line", () => {
   ];
 
   // act
-  const formatted = formatComments(comments);
+  const formatted = new SessionComments(comments, new Set()).formatAll();
 
   // assert
   assert.match(formatted, /src\/main\.rs:42/);
@@ -141,10 +142,130 @@ test("formatComments renders type none without a tag", () => {
   const comments = [comment({ comment_type: "none" })];
 
   // act
-  const formatted = formatComments(comments);
+  const formatted = new SessionComments(comments, new Set()).formatAll();
 
   // assert
   assert.doesNotMatch(formatted, /\[none\]/);
+});
+
+test("parseComment reads the author and the line range", () => {
+  // arrange
+  const raw = { id: "1", location: "a.ts:40-44", path: "a.ts", side: "new", comment_type: "none", content: "x", author: "user", start_line: 40, end_line: 44 };
+  const expected = { start: 40, end: 44 };
+
+  // act
+  const parsed = parseComment(raw);
+
+  // assert
+  assert.equal(parsed.author, "user");
+  assert.deepEqual(parsed.lines, expected);
+});
+
+test("parseComment ends a range at its start when only start_line is given", () => {
+  // arrange
+  const raw = { id: "1", location: "a.ts:42", path: "a.ts", comment_type: "none", content: "x", start_line: 42, end_line: undefined };
+  const expected = { start: 42, end: 42 };
+
+  // act
+  const parsed = parseComment(raw);
+
+  // assert
+  assert.deepEqual(parsed.lines, expected);
+});
+
+test("unseen puts registry ids in fromAgents, the rest in fromUser, and skips seen ids", () => {
+  // arrange
+  const comments = [comment({ id: "user-new" }), comment({ id: "agent-new" }), comment({ id: "user-seen" }), comment({ id: "agent-seen" })];
+  const session = new SessionComments(comments, new Set(["agent-new", "agent-seen"]));
+  const seen = new Set(["user-seen", "agent-seen"]);
+
+  // act
+  const { fromUser, fromAgents } = session.unseen(seen);
+
+  // assert
+  assert.deepEqual(fromUser.map((item) => item.id), ["user-new"]);
+  assert.deepEqual(fromAgents.map((item) => item.id), ["agent-new"]);
+});
+
+test("formatForUser shows an agent comment on overlapping lines of the same file and side under a user comment", () => {
+  // arrange
+  const user = comment({ id: "user", path: "a.ts", side: "new", location: "a.ts:42", lines: { start: 42, end: 42 } });
+  const agent = comment({ id: "agent", path: "a.ts", side: "new", location: "a.ts:40-44", lines: { start: 40, end: 44 }, content: "Agent finding.", author: "pi (gpt-6-astra)" });
+  const session = new SessionComments([user, agent], new Set(["agent"]));
+
+  // act
+  const formatted = session.formatForUser([user], 0);
+
+  // assert
+  assert.match(formatted, /↳ at agent comment by pi \(gpt-6-astra\) \(a\.ts:40-44\):\n {4}Agent finding\./);
+});
+
+test("formatForUser hides agent comments on another file, the old side or other lines", () => {
+  // arrange
+  const user = comment({ id: "user", path: "a.ts", side: "new", location: "a.ts:42", lines: { start: 42, end: 42 } });
+  const otherFile = comment({ id: "file", path: "b.ts", side: "new", lines: { start: 42, end: 42 } });
+  const oldSide = comment({ id: "side", path: "a.ts", side: "old", lines: { start: 42, end: 42 } });
+  const otherLines = comment({ id: "lines", path: "a.ts", side: "new", lines: { start: 50, end: 52 } });
+  const session = new SessionComments([user, otherFile, oldSide, otherLines], new Set(["file", "side", "lines"]));
+
+  // act
+  const formatted = session.formatForUser([user], 0);
+
+  // assert
+  assert.doesNotMatch(formatted, /↳/);
+});
+
+test("formatForUser matches a file-level user comment only with file-level agent comments of the same path", () => {
+  // arrange
+  const user = comment({ id: "user", path: "a.ts", lines: undefined });
+  const fileLevel = comment({ id: "file", path: "a.ts", lines: undefined, content: "File-level." });
+  const lineLevel = comment({ id: "line", path: "a.ts", lines: { start: 1, end: 1 }, content: "Line-level." });
+  const session = new SessionComments([user, fileLevel, lineLevel], new Set(["file", "line"]));
+
+  // act
+  const formatted = session.formatForUser([user], 0);
+
+  // assert
+  assert.match(formatted, /File-level\./);
+  assert.doesNotMatch(formatted, /Line-level\./);
+});
+
+test("formatForUser matches a review-level user comment with review-level agent comments", () => {
+  // arrange
+  const user = comment({ id: "user", path: undefined, lines: undefined });
+  const agent = comment({ id: "agent", path: undefined, lines: undefined, content: "Overall verdict." });
+  const session = new SessionComments([user, agent], new Set(["agent"]));
+
+  // act
+  const formatted = session.formatForUser([user], 0);
+
+  // assert
+  assert.match(formatted, /Overall verdict\./);
+});
+
+test("formatForUser reports new agent comments when the user wrote none", () => {
+  // arrange
+  const session = new SessionComments([], new Set());
+
+  // act
+  const formatted = session.formatForUser([], 2);
+
+  // assert
+  assert.match(formatted, /2 new agent comment\(s\)/);
+});
+
+test("formatAll labels agent comments with their author and leaves user comments unlabelled", () => {
+  // arrange
+  const user = comment({ id: "user", path: undefined, content: "User words." });
+  const agent = comment({ id: "agent", path: undefined, content: "Agent words.", author: "pi (gpt-6-astra)" });
+  const session = new SessionComments([user, agent], new Set(["agent"]));
+
+  // act
+  const formatted = session.formatAll();
+
+  // assert
+  assert.match(formatted, /review-level \(by pi \(gpt-6-astra\)\)\n {2}Agent words\./);
+  assert.match(formatted, /review-level\n {2}User words\./);
 });
 
 function comment(overrides: Partial<TuicrComment>): TuicrComment {
@@ -155,6 +276,8 @@ function comment(overrides: Partial<TuicrComment>): TuicrComment {
     side: undefined,
     comment_type: "none",
     content: "Handle the empty case here.",
+    author: "user",
+    lines: undefined,
     ...overrides,
   };
 }

@@ -7,16 +7,17 @@ import { execChecked } from "./lib/exec.ts";
 import { detectMultiplexer, openPane } from "./lib/panes.ts";
 import { registerToolWithGuidelines } from "./lib/register-tool.ts";
 import { findRepositoryRoot } from "./lib/repo.ts";
+import { sessionTemporaryDirectory } from "./lib/session-temporary-directory.ts";
+import { readAgentCommentIds, recordAgentComment } from "./lib/tuicr-agent-comments.ts";
 import { MILLISECONDS_PER_SECOND, SECONDS_PER_MINUTE } from "./lib/units.ts";
 import {
+  SessionComments,
   activeSlugs,
   advanceQuiet,
-  formatComments,
   pickNewSession,
   parseComment,
   parseSessionEntries,
   quietElapsed,
-  unseenComments,
 } from "./lib/tuicr-session.ts";
 import type {
   QuietState,
@@ -26,7 +27,6 @@ import type {
 
 // Bounds tuicr's own commands, which answer in milliseconds.
 const TIMEOUT = 60_000;
-const DEFAULT_AUTHOR = "pi";
 // tuicr has no change notification, so new sessions and comments are polled for.
 const POLL_INTERVAL = 3_000;
 // The pane needs a moment to start tuicr; a session that has not appeared by then never will.
@@ -143,6 +143,7 @@ export default function (pi: ExtensionAPI): void {
       "Treat the returned comments as review feedback: fix issues first, consider suggestions or say why not, answer notes, praise needs no action.",
       "Reply to every comment you addressed with tuicr_comment, on the same file and line, saying what changed or why not. A reply in chat alone does not count.",
       "If tuicr_wait reports that tuicr is still open after you addressed the comments, call it again; only stop when tuicr has exited or the user says the review is done.",
+      "Comments written by agents, including review subagents, are not returned on their own: a user comment at the same place shows them as context (↳), and the count of new agent comments is reported. Treat that context as what the user is responding to.",
     ],
     executionMode: "sequential",
     parameters: Type.Object({
@@ -159,13 +160,14 @@ export default function (pi: ExtensionAPI): void {
       repo: Type.Optional(Type.String({ description: "Repository directory, when not the one tuicr_open used" })),
     }),
 
-    async execute(_toolCallId, parameters, signal, onUpdate) {
+    async execute(_toolCallId, parameters, signal, onUpdate, context) {
       const deadline = Date.now() + (parameters.timeoutSeconds ?? DEFAULT_WAIT_TIMEOUT_SECONDS) * MILLISECONDS_PER_SECOND;
-      let step = await waitStep(pi, parameters, deadline, signal, undefined);
+      const scratchDirectory = sessionTemporaryDirectory(context.sessionManager.getSessionId());
+      let step = await waitStep(pi, parameters, scratchDirectory, deadline, signal, undefined);
       while (step.kind === "waiting") {
         onUpdate?.({ content: [{ type: "text", text: step.progress }], details: {} });
         await sleep(POLL_INTERVAL, undefined, { signal });
-        step = await waitStep(pi, parameters, deadline, signal, step.quiet);
+        step = await waitStep(pi, parameters, scratchDirectory, deadline, signal, step.quiet);
       }
       return step.result;
     },
@@ -180,7 +182,8 @@ export default function (pi: ExtensionAPI): void {
       "path (file relative to the repository; omit for a review-level comment); line and optional endLine " +
       "for a line or range comment; side ('new' for added or unchanged lines, 'old' for removed lines; default new); " +
       "type (issue, suggestion, note or praise; default untyped). Comments are attributed to author so the user " +
-      "can tell them from their own.",
+      "can tell them from their own. Every comment added this way is recorded as an agent comment, " +
+      "so tuicr_wait does not report it as the user's.",
     promptSnippet: "Add agent comments to the current tuicr review",
     promptGuidelines: [
       "Do not add review findings of your own unless the user asked you to review a patch. Always use this tool to reply to the user's comments after addressing them.",
@@ -197,13 +200,15 @@ export default function (pi: ExtensionAPI): void {
         }),
         { description: "The comments to add" },
       ),
-      author: Type.Optional(Type.String({ description: `Attribution. Default: ${DEFAULT_AUTHOR}` })),
+      author: Type.Optional(Type.String({ description: "Attribution. Default: pi (<model id>)" })),
       session: Type.Optional(Type.String({ description: "Session slug, when not the one tuicr_open started" })),
       repo: Type.Optional(Type.String({ description: "Repository directory, when not the one tuicr_open used" })),
     }),
 
-    async execute(_toolCallId, parameters, signal) {
-      const { comments, author = DEFAULT_AUTHOR } = parameters;
+    async execute(_toolCallId, parameters, signal, _onUpdate, context) {
+      const { comments } = parameters;
+      const author = parameters.author ?? defaultAuthor(context.model);
+      const scratchDirectory = sessionTemporaryDirectory(context.sessionManager.getSessionId());
       if (comments.length === 0) throw new Error("tuicr_comment needs at least one comment.");
       // deadline = now: attach only if a session is already active
       const session = await resolveSession(pi, parameters, Date.now(), signal);
@@ -236,12 +241,20 @@ export default function (pi: ExtensionAPI): void {
         );
         // Only the comment just added counts as seen. Marking everything in the
         // session would swallow user comments written since the last tuicr_wait.
-        markSeen(session, [parseComment(JSON.parse(output))]);
+        const added = parseComment(JSON.parse(output));
+        markSeen(session, [added]);
+        // Per comment, so the ids of comments added before a later one fails stay recorded.
+        await recordAgentComment(scratchDirectory, added.id);
       }
 
       return text(`Added ${comments.length} comment(s) to ${session.slug} as ${author}.`);
     },
   });
+}
+
+// The model in the name tells a review subagent's comments from the session's own replies.
+function defaultAuthor(model: { id: string } | undefined): string {
+  return model === undefined ? "pi" : `pi (${model.id})`;
 }
 
 function describeTarget(range: string | undefined, workingTree: "included" | "excluded", path: string | undefined): string {
@@ -257,6 +270,7 @@ function describeTarget(range: string | undefined, workingTree: "included" | "ex
 async function waitStep(
   pi: ExtensionAPI,
   parameters: WaitParameters,
+  scratchDirectory: string,
   deadline: number,
   signal: AbortSignal | undefined,
   previousQuiet: QuietState | undefined,
@@ -264,34 +278,33 @@ async function waitStep(
   const { quietSeconds = DEFAULT_QUIET_SECONDS, timeoutSeconds = DEFAULT_WAIT_TIMEOUT_SECONDS, all = false } = parameters;
   const session = await resolveSession(pi, parameters, deadline, signal);
   const entry = (await listSessions(pi, session.repo, signal)).find((candidate) => candidate.slug === session.slug);
-  const comments = entry ? await readComments(pi, session.repo, session.slug, signal) : [];
-  const unseen = unseenComments(comments, session.seen);
+  const raw = entry ? await readComments(pi, session.repo, session.slug, signal) : [];
+  const comments = new SessionComments(raw, await readAgentCommentIds(scratchDirectory));
+  const { fromUser, fromAgents } = comments.unseen(session.seen);
 
   if (all) {
-    markSeen(session, comments);
-    return { kind: "done", result: text(formatComments(comments), { comments }) };
+    markSeen(session, raw);
+    return { kind: "done", result: text(comments.formatAll(), { comments: raw }) };
   }
 
   // A session that vanished or went inactive means the TUI exited (tuicr
   // deletes empty sessions on exit, so absence counts as exit too).
   if (!entry?.active) {
-    markSeen(session, comments);
-    const body =
-      unseen.length > 0
-        ? `${formatComments(unseen)}\n\ntuicr has exited; the review is over.`
-        : "tuicr has exited without new comments; the review is over.";
-    return { kind: "done", result: text(body, { comments: unseen, exited: true }) };
+    markSeen(session, raw);
+    const body = `${comments.formatForUser(fromUser, fromAgents.length)}\n\ntuicr has exited; the review is over.`;
+    return { kind: "done", result: text(body, { comments: fromUser, exited: true }) };
   }
 
   const now = Date.now();
-  const quiet = advanceQuiet(previousQuiet, unseen.length, now);
+  // Only the user's comments end a wait; a review subagent posting in parallel must not.
+  const quiet = advanceQuiet(previousQuiet, fromUser.length, now);
   if (quietElapsed(quiet, now, quietSeconds * MILLISECONDS_PER_SECOND)) {
-    markSeen(session, unseen);
+    markSeen(session, [...fromUser, ...fromAgents]);
     return {
       kind: "done",
       result: text(
-        `${formatComments(unseen)}\n\ntuicr is still open. Address these comments, then call tuicr_wait again.`,
-        { comments: unseen, exited: false },
+        `${comments.formatForUser(fromUser, fromAgents.length)}\n\ntuicr is still open. Address these comments, then call tuicr_wait again.`,
+        { comments: fromUser, exited: false },
       ),
     };
   }
@@ -306,8 +319,8 @@ async function waitStep(
   }
 
   const progress =
-    unseen.length > 0
-      ? `${unseen.length} new comment(s), waiting for the user to pause…`
+    fromUser.length > 0
+      ? `${fromUser.length} new comment(s), waiting for the user to pause…`
       : `Waiting for comments in ${session.slug}…`;
   return { kind: "waiting", progress, quiet };
 }
