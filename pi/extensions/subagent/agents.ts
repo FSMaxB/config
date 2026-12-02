@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { parseFrontmatter } from "@earendil-works/pi-coding-agent";
 import { dropDuplicateNames } from "./agent-names.ts";
+import { parseSubagentAccess } from "./nesting.ts";
+import type { SubagentAccess } from "./nesting.ts";
 
 export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const satisfies readonly ModelThinkingLevel[];
 
@@ -54,6 +56,7 @@ function loadAgentsFromDirectory(directory: string): { agents: AgentConfig[]; sk
         tools: parseToolList(frontmatter.tools),
         model: typeof frontmatter.model === "string" ? frontmatter.model : undefined,
         thinkingLevel: parseThinkingLevel(frontmatter.thinkingLevel),
+        subagents: parseSubagentAccess(frontmatter.subagents),
         systemPrompt: body,
       },
     });
@@ -68,6 +71,8 @@ export interface AgentConfig {
   tools?: string[];
   model?: string;
   thinkingLevel?: ModelThinkingLevel;
+  /** Whether this agent's child may dispatch subagents itself (one level, execution mode only). */
+  subagents: SubagentAccess;
   systemPrompt: string;
 }
 

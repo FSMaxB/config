@@ -2,6 +2,7 @@
 // window and lets this extension read its messages as structured events.
 
 import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -23,14 +24,13 @@ import { BYTES_PER_KIBIBYTE, MILLISECONDS_PER_SECOND } from "../lib/units.ts";
 import { readPersistedDecisions } from "../lib/mode-decisions.ts";
 import { activeRestrictedMode } from "../lib/mode-entry.ts";
 import { captureChildPathPolicy } from "../lib/path-permissions.ts";
-import { serializeChildPathPolicy, CHILD_POLICY_ENV } from "../lib/path-permission-snapshot.ts";
-import type { ChildPathPolicy } from "../lib/path-permission-snapshot.ts";
+import { serializeChildPathPolicy } from "../lib/path-permission-snapshot.ts";
 import { registerToolWithGuidelines } from "../lib/register-tool.ts";
 import { ALL_DURATIONS, askPermission } from "../lib/permission-prompt.ts";
 import { permissionUI } from "../lib/permission-ui.ts";
 import { sandboxStatus } from "../lib/sandbox-state.ts";
 import { announceSessionGrantsChanged, provideSessionGrants } from "../lib/session-grants.ts";
-import { sessionTemporaryDirectory, TEMPORARY_DIRECTORY_ENV } from "../lib/session-temporary-directory.ts";
+import { sessionTemporaryDirectory } from "../lib/session-temporary-directory.ts";
 import { serialize } from "../lib/ui-queue.ts";
 import { discoverAgents, THINKING_LEVELS } from "./agents.ts";
 import type { AgentConfig } from "./agents.ts";
@@ -42,6 +42,15 @@ import { CROSS_PROVIDER_RULE, crossProviderTargets, guidanceTable, loadPolicyCon
 import type { ProviderVerdict, SubagentModelConfig } from "./model-policy.ts";
 import { ChildToolVerdict, childToolVerdict, effectiveChildTools, restrictedModeAllowedTools } from "./mode-restrictions.ts";
 import type { PersistedModeDecisions } from "./mode-restrictions.ts";
+import { childEnvironment, forwardedPathPolicy } from "./child-environment.ts";
+import {
+  ALLOWED_TOOLS_ENV,
+  NESTED_DISPATCH_ENV,
+  RESTRICTING_MODE_ENV,
+  dispatchLevel,
+  dispatchableAgents,
+} from "./nesting.ts";
+import type { DispatchLevel } from "./nesting.ts";
 import { parseProviderCommand, providerCompletions } from "./provider-command.ts";
 import { loadProviderDecisions, updateProviderDecisions } from "./provider-decisions-file.ts";
 import {
@@ -89,9 +98,11 @@ const MILLION = 1_000_000;
 const ONE_DECIMAL_LIMIT = 10_000;
 
 export default function (pi: ExtensionAPI): void {
-  // In spawned children this extension only enforces restrictions; not registering
-  // the subagent tool there also rules out recursive dispatch.
-  if (process.env.PI_SUBAGENT_CHILD) {
+  // Leaf children only enforce restrictions; not registering the subagent tool there rules out
+  // dispatch below the first nested level. A nested child is unrestricted by construction
+  // (`dispatchLevel` returns `leaf` when the restriction variable is set), so it needs no restrictions.
+  const level = dispatchLevel();
+  if (level === "leaf") {
     registerChildRestrictions(pi);
     return;
   }
@@ -124,7 +135,7 @@ export default function (pi: ExtensionAPI): void {
     if (context.hasUI && skipped.length > 0) context.ui.notify(skipped.join("\n"), "warning");
   });
 
-  const agentListing = discoverAgents().agents
+  const agentListing = dispatchableAgents(level, discoverAgents().agents)
     .map(({ name, description }) => `${name} (${description})`)
     .join(", ");
 
@@ -149,6 +160,7 @@ export default function (pi: ExtensionAPI): void {
       "Dispatch independent explorations in parallel, and trust the returned report instead of re-reading the same files yourself.",
       "Pick a cheaper model or a lower thinkingLevel for subagent tasks that don't need the session model's full capability.",
       "Never set crossProvider on your own initiative: only when the user explicitly asks for a subagent on a model from another provider.",
+      "For a review of a diff, commit range, branch, plan or files, dispatch the review agent. Name the exact target (change IDs or commit hashes, or the file path) and say whether it should post its findings to the active tuicr session. Pass model and crossProvider only when the user asked for a model from another provider.",
     ],
     parameters: SubagentParameters,
 
@@ -168,7 +180,7 @@ export default function (pi: ExtensionAPI): void {
             ),
           }
         : undefined;
-      const agents = discoverAgents().agents;
+      const agents = dispatchableAgents(level, discoverAgents().agents);
 
       const hasTasks = (parameters.tasks?.length ?? 0) > 0;
       const hasSingle = Boolean(parameters.agent && parameters.task);
@@ -222,7 +234,8 @@ export default function (pi: ExtensionAPI): void {
         policyConfig,
         providerVerdicts: await authorizeProviders(targets, mainModel, context),
         restriction,
-        pathPolicy: await captureChildPathPolicy(),
+        level,
+        pathPolicy: await childPathPolicy(level),
         temporaryDirectory: sessionTemporaryDirectory(context.sessionManager.getSessionId()),
       };
 
@@ -688,13 +701,24 @@ async function runSingleAgent(
     childArguments.push(`Task: ${task}`);
     let wasAborted = false;
 
+    const environment = childEnvironment(process.env, {
+      level: dispatch.level,
+      access: agent.subagents,
+      restriction: dispatch.restriction,
+      pathPolicy: dispatch.pathPolicy,
+      temporaryDirectory: dispatch.temporaryDirectory,
+    });
+    const killScope: KillScope = environment[NESTED_DISPATCH_ENV] === "1" ? "group" : "process";
+
     const exitCode = await new Promise<number>((resolve) => {
       const invocation = getPiInvocation(childArguments);
       const child = spawn(invocation.command, invocation.args, {
         cwd: cwd ?? defaultCwd,
         shell: false,
         stdio: ["ignore", "pipe", "pipe"],
-        env: childEnvironment(dispatch),
+        env: environment,
+        // A child that dispatches subagents gets its own process group, so an abort reaches them too.
+        detached: killScope === "group",
       });
       const completedToolCalls = new Set<string>();
       let phase: ChildPhase = "working";
@@ -746,9 +770,9 @@ async function runSingleAgent(
       };
 
       const terminateChild = (): void => {
-        child.kill("SIGTERM");
+        signalChild(child, "SIGTERM", killScope);
         setTimeout(() => {
-          if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+          if (child.exitCode === null && child.signalCode === null) signalChild(child, "SIGKILL", killScope);
         }, KILL_GRACE_MILLISECONDS);
       };
 
@@ -798,6 +822,20 @@ async function runSingleAgent(
     if (temporaryPromptDirectory) rmSync(temporaryPromptDirectory, { recursive: true, force: true });
   }
 }
+
+function signalChild(child: ChildProcess, signal: NodeJS.Signals, scope: KillScope): void {
+  if (scope === "group" && child.pid !== undefined) {
+    try {
+      process.kill(-child.pid, signal);
+      return;
+    } catch {
+      // The group is gone already, or never formed; the child itself may still be alive.
+    }
+  }
+  child.kill(signal);
+}
+
+type KillScope = "process" | "group";
 
 type OnUpdateCallback = (partial: AgentToolResult<SubagentDetails>) => void;
 
@@ -890,17 +928,9 @@ type TaskConfig = {
   thinkingLevel?: ModelThinkingLevel;
 } & ({ ok: true } | { ok: false; error: string });
 
-function childEnvironment(dispatch: DispatchContext): NodeJS.ProcessEnv {
-  const environment: NodeJS.ProcessEnv = { ...process.env, PI_SUBAGENT_CHILD: "1" };
-  delete environment.PI_SUBAGENT_ALLOWED_TOOLS;
-  delete environment.PI_SUBAGENT_RESTRICTING_MODE;
-  if (dispatch.restriction) {
-    environment.PI_SUBAGENT_ALLOWED_TOOLS = [...dispatch.restriction.allowedTools].sort().join(",");
-    environment.PI_SUBAGENT_RESTRICTING_MODE = dispatch.restriction.mode;
-  }
-  environment[CHILD_POLICY_ENV] = serializeChildPathPolicy(dispatch.pathPolicy);
-  environment[TEMPORARY_DIRECTORY_ENV] = dispatch.temporaryDirectory;
-  return environment;
+// A nested child forwards the policy it inherited; see forwardedPathPolicy.
+async function childPathPolicy(level: DispatchLevel): Promise<string> {
+  return forwardedPathPolicy(level) ?? serializeChildPathPolicy(await captureChildPathPolicy());
 }
 
 interface DispatchContext {
@@ -910,7 +940,9 @@ interface DispatchContext {
   policyConfig: SubagentModelConfig;
   providerVerdicts: ReadonlyMap<string, ProviderVerdict>;
   restriction: { mode: RestrictedMode; allowedTools: Set<string> } | undefined;
-  pathPolicy: ChildPathPolicy;
+  level: DispatchLevel;
+  // Already serialized for the child's environment.
+  pathPolicy: string;
   temporaryDirectory: string;
 }
 
@@ -1115,6 +1147,14 @@ function formatToolCall(
         themeFg("dim", ` in ${shortenPath(rawPath)}`)
       );
     }
+    case "subagent": {
+      const tasks = toolArguments.tasks;
+      if (Array.isArray(tasks)) return themeFg("muted", `${toolName} `) + themeFg("accent", `parallel (${tasks.length} tasks)`);
+      const agentName = stringArgument(toolArguments, "agent") ?? "...";
+      const task = stringArgument(toolArguments, "task") ?? "";
+      const preview = task.length > TASK_PREVIEW_CHARACTERS ? `${task.slice(0, TASK_PREVIEW_CHARACTERS)}...` : task;
+      return themeFg("muted", `${toolName} `) + themeFg("accent", agentName) + themeFg("dim", ` ${preview}`);
+    }
     default: {
       const argumentsText = JSON.stringify(toolArguments);
       const preview = argumentsText.length > ARGUMENTS_PREVIEW_CHARACTERS ? `${argumentsText.slice(0, ARGUMENTS_PREVIEW_CHARACTERS)}...` : argumentsText;
@@ -1207,10 +1247,10 @@ function formatTokens(count: number): string {
 }
 
 function registerChildRestrictions(pi: ExtensionAPI): void {
-  const allowedList = process.env.PI_SUBAGENT_ALLOWED_TOOLS;
+  const allowedList = process.env[ALLOWED_TOOLS_ENV];
   if (allowedList === undefined) return;
 
-  const restrictingMode = Object.values(MODE_IDENTITIES).find(({ mode }) => mode === process.env.PI_SUBAGENT_RESTRICTING_MODE);
+  const restrictingMode = Object.values(MODE_IDENTITIES).find(({ mode }) => mode === process.env[RESTRICTING_MODE_ENV]);
   const modeName = restrictingMode?.label.toLowerCase() ?? "a restricted mode";
   const allowedTools = new Set(allowedList.split(",").filter(Boolean));
   // sandboxStatus() is read inside the handlers, not here, because extension load order is not guaranteed.
