@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Usage } from "@earendil-works/pi-ai";
 import {
   emptyUsage,
   failureEvidence,
@@ -11,6 +12,7 @@ import {
   sumUsage,
   truncateTaskOutput,
 } from "./results.ts";
+import type { SubagentOutcome } from "./results.ts";
 
 test("native usage sums token and cost components without double-counting subsets", () => {
   // arrange
@@ -47,22 +49,47 @@ test("completed child tool calls contribute usage once across event paths", () =
   assert.equal(ignoredUsage, undefined);
 });
 
-test("single and mixed parallel outcomes report failures while retaining successful usage", () => {
+test("a top-level outcome records each child model's usage and keeps nested tool usage on the tool result", () => {
   // arrange
-  const success = { exitCode: 0, stopReason: "stop", nativeUsage: { ...emptyUsage(), input: 4, totalTokens: 4 } };
-  const failure = { exitCode: 1, nativeUsage: emptyUsage() };
+  const results = [exploreResult(), { agent: "review", exitCode: 1, messages: [{ role: "user" as const }] }];
+  const expectedRecords = [
+    { kind: "subagent", provider: "pi-claude", model: "claude-haiku-5-5", usage: tokens(3), note: "explore" },
+    { kind: "subagent", provider: "openrouter", model: "glm-5.3", usage: tokens(4), note: "explore" },
+  ];
+  const expectedToolResultUsage = tokens(10);
+
   // act
-  const single = subagentOutcome([success]);
-  const parallel = subagentOutcome([success, failure]);
-  const validation = subagentOutcome([failure]);
+  const outcome = subagentOutcome(results, "session-entries");
+
   // assert
-  assert.equal(single.isError, false);
-  assert.equal(parallel.isError, true);
-  assert.equal(parallel.usage.totalTokens, 4);
-  assert.deepEqual(validation, { isError: true, usage: emptyUsage() });
-  assert.equal(isFailedResult({ exitCode: 0, stopReason: "error" }), true);
-  assert.equal(isFailedResult({ exitCode: 0, stopReason: "aborted" }), true);
-  assert.equal(isFailedResult({ exitCode: 0, stopReason: "stop" }), false);
+  assert.equal(outcome.isError, true);
+  assert.deepEqual(outcome.usageRecords, expectedRecords);
+  assert.deepEqual(outcome.usage, expectedToolResultUsage);
+});
+
+test("a nested child's outcome reports all of its children's usage on the tool result", () => {
+  // arrange
+  const expectedUsage = tokens(17);
+
+  // act
+  const outcome = subagentOutcome([exploreResult()], "tool-result");
+
+  // assert
+  assert.equal(outcome.isError, false);
+  assert.deepEqual(outcome.usageRecords, []);
+  assert.deepEqual(outcome.usage, expectedUsage);
+});
+
+test("error and aborted stop reasons fail a finished result", () => {
+  // act
+  const errored = isFailedResult({ exitCode: 0, stopReason: "error" });
+  const aborted = isFailedResult({ exitCode: 0, stopReason: "aborted" });
+  const stopped = isFailedResult({ exitCode: 0, stopReason: "stop" });
+
+  // assert
+  assert.equal(errored, true);
+  assert.equal(aborted, true);
+  assert.equal(stopped, false);
 });
 
 test("a running result is neither failed nor finished, while an aborted one stays failed", () => {
@@ -129,3 +156,22 @@ test("task output within the cap is unchanged and longer output is cut with a no
   assert.ok(long.startsWith("x".repeat(10)));
   assert.ok(long.endsWith("[Output truncated: 10 bytes omitted. Full output preserved in tool details.]"));
 });
+
+// Two answers from one model, a nested tool call, and an answer whose provider reports the model it routed to.
+function exploreResult(): SubagentOutcome {
+  return {
+    agent: "explore",
+    exitCode: 0,
+    stopReason: "stop",
+    messages: [
+      { role: "assistant" as const, provider: "pi-claude", model: "claude-haiku-5-5", usage: tokens(1) },
+      { role: "toolResult" as const, usage: tokens(10) },
+      { role: "assistant" as const, provider: "pi-claude", model: "claude-haiku-5-5", usage: tokens(2) },
+      { role: "assistant" as const, provider: "openrouter", model: "auto", responseModel: "glm-5.3", usage: tokens(4) },
+    ],
+  };
+}
+
+function tokens(input: number): Usage {
+  return { ...emptyUsage(), input, totalTokens: input };
+}

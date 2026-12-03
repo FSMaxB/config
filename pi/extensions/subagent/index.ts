@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AgentToolResult, ThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { Api, Message, Model, ModelThinkingLevel, Usage } from "@earendil-works/pi-ai";
+import type { Api, Message, Model, ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { clampThinkingLevel, getSupportedThinkingLevels, StringEnum } from "@earendil-works/pi-ai";
 import { getAgentDir, getMarkdownTheme } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ExtensionContext, KeybindingHints, Theme } from "@earendil-works/pi-coding-agent";
@@ -61,9 +61,9 @@ import {
   isRunningResult,
   RUNNING_EXIT_CODE,
   subagentOutcome,
-  sumUsage,
   truncateTaskOutput,
 } from "./results.ts";
+import type { SubagentAccounting, UsageDestination } from "./results.ts";
 
 const EXTENSION_DIRECTORY = dirname(fileURLToPath(import.meta.url));
 // Lives next to the other agent state files, which the path engine protects from the file tools.
@@ -106,6 +106,7 @@ export default function (pi: ExtensionAPI): void {
     registerChildRestrictions(pi);
     return;
   }
+  const usageDestination: UsageDestination = level === "session" ? "session-entries" : "tool-result";
 
   const providerDecisionsFile = join(getAgentDir(), PROVIDER_DECISIONS_FILE_NAME);
   // Deliberately not persisted in the session: a resumed session asks again before using another provider.
@@ -259,7 +260,6 @@ export default function (pi: ExtensionAPI): void {
             messages: [],
             stderr: "",
             usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0 },
-            nativeUsage: emptyUsage(),
             model: config.model,
             thinkingLevel: config.thinkingLevel,
           };
@@ -316,7 +316,7 @@ export default function (pi: ExtensionAPI): void {
             },
           ],
           details: { mode: "parallel", results },
-          ...subagentOutcome(results),
+          ...settleOutcome(pi, results, usageDestination),
         };
       }
 
@@ -339,13 +339,13 @@ export default function (pi: ExtensionAPI): void {
         return {
           content: [{ type: "text", text: `Agent ${result.stopReason ?? "failed"}: ${errorMessage}` }],
           details: { mode: "single", results: [result] },
-          ...subagentOutcome([result]),
+          ...settleOutcome(pi, [result], usageDestination),
         };
       }
       return {
         content: [{ type: "text", text: truncateTaskOutput(getResultOutput(result), PER_TASK_OUTPUT_CAP) }],
         details: { mode: "single", results: [result] },
-        ...subagentOutcome([result]),
+        ...settleOutcome(pi, [result], usageDestination),
       };
     },
 
@@ -574,6 +574,17 @@ export default function (pi: ExtensionAPI): void {
   }
 }
 
+// Appends the children's per-model usage to the session and returns what goes on the tool result.
+function settleOutcome(
+  pi: ExtensionAPI,
+  results: readonly SingleResult[],
+  destination: UsageDestination,
+): Pick<SubagentAccounting, "isError" | "usage"> {
+  const { usageRecords, ...outcome } = subagentOutcome(results, destination);
+  for (const record of usageRecords) pi.appendUsage(record);
+  return outcome;
+}
+
 function settledVerdicts(outcomes: ReadonlyMap<string, ProviderOutcome>): Map<string, ProviderVerdict> {
   const verdicts = new Map<string, ProviderVerdict>();
   for (const [provider, outcome] of outcomes) if (outcome.kind !== "ask") verdicts.set(provider, outcome);
@@ -640,7 +651,6 @@ async function runSingleAgent(
       messages: [],
       stderr: `Unknown agent: "${agentName}". Available agents: ${available}.`,
       usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0 },
-      nativeUsage: emptyUsage(),
       model:
         overrides.model ??
         (dispatch.mainModel ? `${dispatch.mainModel.provider}/${dispatch.mainModel.id}` : undefined),
@@ -677,7 +687,6 @@ async function runSingleAgent(
     messages: [],
     stderr: "",
     usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0 },
-    nativeUsage: emptyUsage(),
     model,
     thinkingLevel,
   };
@@ -738,7 +747,6 @@ async function runSingleAgent(
         if (message.role === "toolResult") completedToolCalls.add(message.toolCallId);
         currentResult.messages.push(message);
         if (usage) {
-          currentResult.nativeUsage = sumUsage([currentResult.nativeUsage, usage]);
           currentResult.usage.input += usage.input || 0;
           currentResult.usage.output += usage.output || 0;
           currentResult.usage.cacheRead += usage.cacheRead || 0;
@@ -917,7 +925,6 @@ function policyFailure(
     messages: [],
     stderr: message,
     usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0 },
-    nativeUsage: emptyUsage(),
     model: config?.model,
     thinkingLevel: config?.thinkingLevel,
   };
@@ -1183,7 +1190,6 @@ interface SingleResult {
   messages: Message[];
   stderr: string;
   usage: UsageStats;
-  nativeUsage: Usage;
   model?: string;
   thinkingLevel?: ModelThinkingLevel;
   stopReason?: string;

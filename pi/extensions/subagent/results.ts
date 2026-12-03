@@ -1,10 +1,39 @@
 import type { Usage } from "@earendil-works/pi-ai";
+import type { UsageRecord } from "@earendil-works/pi-coding-agent";
 
-export function subagentOutcome(results: readonly SubagentOutcome[]): { isError: boolean; usage: Usage } {
-  return {
-    isError: results.some(isFailedResult),
-    usage: sumUsage(results.map(result => result.nativeUsage)),
-  };
+// The `kind` of the usage entries a top-level session writes for its subagents.
+const SUBAGENT_USAGE_KIND = "subagent";
+
+export function subagentOutcome(results: readonly SubagentOutcome[], destination: UsageDestination): SubagentAccounting {
+  const isError = results.some(isFailedResult);
+  const nestedUsage = sumUsage(results.flatMap((result) => result.messages.map((message) => toolResultUsage(message))));
+  const modelRecords = results.flatMap((result) => modelUsageRecords(result));
+  if (destination === "tool-result") {
+    return { isError, usage: sumUsage([nestedUsage, ...modelRecords.map((record) => record.usage)]), usageRecords: [] };
+  }
+  return { isError, usage: nestedUsage, usageRecords: modelRecords };
+}
+
+function toolResultUsage(message: UsageMessage): Usage | undefined {
+  return message.role === "toolResult" ? message.usage : undefined;
+}
+
+// One record per model the child answered with, named like /session names the session's own messages.
+function modelUsageRecords(result: SubagentOutcome): UsageRecord[] {
+  const records = new Map<string, UsageRecord>();
+  for (const message of result.messages) {
+    if (message.role !== "assistant") continue;
+    const model = message.responseModel ?? message.model;
+    const key = `${message.provider}/${model}`;
+    records.set(key, {
+      kind: SUBAGENT_USAGE_KIND,
+      provider: message.provider,
+      model,
+      usage: sumUsage([records.get(key)?.usage, message.usage]),
+      note: result.agent,
+    });
+  }
+  return [...records.values()];
 }
 
 // The exit code of a task whose child process has not exited yet.
@@ -88,7 +117,27 @@ export function emptyUsage(): Usage {
 }
 
 export interface SubagentOutcome {
+  agent: string;
   exitCode: number;
   stopReason?: string;
-  nativeUsage: Usage;
+  messages: readonly UsageMessage[];
+}
+
+// The fields of a child's messages that carry usage; pi-ai's `Message` is assignable to it.
+export type UsageMessage =
+  | { role: "assistant"; provider: string; model: string; responseModel?: string; usage: Usage }
+  | { role: "toolResult"; usage?: Usage }
+  | { role: "user" | "system" };
+
+// Where a finished dispatch reports its children's usage. A top-level session writes usage
+// entries, so /session attributes the usage to each child's model. A nested child's parent reads
+// only its tool results, so a nested child reports everything there.
+export type UsageDestination = "session-entries" | "tool-result";
+
+export interface SubagentAccounting {
+  isError: boolean;
+  // For the tool result's `usage`.
+  usage: Usage;
+  // For `pi.appendUsage()`.
+  usageRecords: UsageRecord[];
 }
