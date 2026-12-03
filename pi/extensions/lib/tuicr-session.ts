@@ -12,7 +12,7 @@ export function parseSessionEntries(value: unknown): SessionEntry[] {
 
 export function parseComment(value: unknown): TuicrComment {
   if (!isRecord(value)) throw new Error("tuicr returned a comment in an unexpected format.");
-  const { id, location, path, side, comment_type, content } = value;
+  const { id, location, path, side, comment_type, content, author, start_line, end_line } = value;
   if (typeof id !== "string" || typeof location !== "string" || typeof comment_type !== "string" || typeof content !== "string") {
     throw new Error("tuicr returned a comment in an unexpected format.");
   }
@@ -23,7 +23,71 @@ export function parseComment(value: unknown): TuicrComment {
     side: side === "old" || side === "new" ? side : undefined,
     comment_type,
     content,
+    author: typeof author === "string" ? author : undefined,
+    lines: typeof start_line === "number"
+      ? { start: start_line, end: typeof end_line === "number" ? end_line : start_line }
+      : undefined,
   };
+}
+
+// One session's comments, split by who wrote them. tuicr has no threads, so the agent comments
+// written at the same place as a user comment stand in for the comment the user replies to.
+export class SessionComments {
+  readonly #comments: readonly TuicrComment[];
+  readonly #agentIds: ReadonlySet<string>;
+
+  constructor(comments: readonly TuicrComment[], agentIds: ReadonlySet<string>) {
+    this.#comments = comments;
+    this.#agentIds = agentIds;
+  }
+
+  unseen(seen: ReadonlySet<string>): UnseenComments {
+    const unseen = this.#comments.filter((comment) => !seen.has(comment.id));
+    return {
+      fromUser: unseen.filter((comment) => !this.#agentIds.has(comment.id)),
+      fromAgents: unseen.filter((comment) => this.#agentIds.has(comment.id)),
+    };
+  }
+
+  formatForUser(userComments: readonly TuicrComment[], newAgentComments: number): string {
+    const blocks = userComments.length === 0
+      ? ["No new comments from the user."]
+      : userComments.map((comment) => this.#formatWithContext(comment));
+    if (newAgentComments > 0) {
+      blocks.push(`(${newAgentComments} new agent comment(s) since the last wait are not listed; pass all: true to tuicr_wait to see them.)`);
+    }
+    return blocks.join("\n\n");
+  }
+
+  formatAll(): string {
+    if (this.#comments.length === 0) return "No comments.";
+    return this.#comments
+      .map((comment) => formatComment(comment, this.#agentIds.has(comment.id) ? comment.author ?? "agent" : undefined))
+      .join("\n\n");
+  }
+
+  #formatWithContext(comment: TuicrComment): string {
+    const context = this.#comments.filter((other) => this.#agentIds.has(other.id) && sameLocation(comment, other));
+    return [
+      formatComment(comment, undefined),
+      ...context.map((agentComment) =>
+        `  ↳ at agent comment by ${agentComment.author ?? "agent"} (${agentComment.location}):\n    ${agentComment.content.replace(/\n/g, "\n    ")}`),
+    ].join("\n");
+  }
+}
+
+export interface UnseenComments {
+  fromUser: TuicrComment[];
+  fromAgents: TuicrComment[];
+}
+
+// Review-level matches review-level, file-level the same file, and line comments the same
+// file and side with overlapping lines.
+function sameLocation(first: TuicrComment, second: TuicrComment): boolean {
+  if (first.path !== second.path) return false;
+  if (first.lines === undefined || second.lines === undefined) return first.lines === second.lines;
+  return (first.side ?? "new") === (second.side ?? "new") &&
+    first.lines.start <= second.lines.end && second.lines.start <= first.lines.end;
 }
 
 // The session tuicr just opened is an active one that was not active before the
@@ -47,13 +111,6 @@ export interface SessionEntry {
   slug: string;
   updated_at: string;
   active: boolean;
-}
-
-export function unseenComments(
-  comments: readonly TuicrComment[],
-  seen: ReadonlySet<string>,
-): TuicrComment[] {
-  return comments.filter((comment) => !seen.has(comment.id));
 }
 
 // Tracks when the set of unseen comments last grew. The wait tool returns once
@@ -81,18 +138,14 @@ export interface QuietState {
   since: number;
 }
 
-export function formatComments(comments: readonly TuicrComment[]): string {
-  if (comments.length === 0) return "No comments.";
-  return comments.map(formatComment).join("\n\n");
-}
-
 // Mirrors the crit skill's reading of comment types so the agent treats them
 // the same way: issue = fix, suggestion = consider, note = acknowledge, praise = none.
-function formatComment(comment: TuicrComment): string {
+function formatComment(comment: TuicrComment, author: string | undefined): string {
   const { location, path, side, comment_type, content } = comment;
   const where = path ? `${location}${side === "old" ? " (old side)" : ""}` : "review-level";
   const type = comment_type === "none" ? "" : `[${comment_type}] `;
-  return `- ${type}${where}\n  ${content.replace(/\n/g, "\n  ")}`;
+  const writer = author === undefined ? "" : ` (by ${author})`;
+  return `- ${type}${where}${writer}\n  ${content.replace(/\n/g, "\n  ")}`;
 }
 
 // tuicr's JSON field names. comment_type stays open: tuicr may add types this extension
@@ -104,4 +157,11 @@ export interface TuicrComment {
   side: "old" | "new" | undefined;
   comment_type: string;
   content: string;
+  author: string | undefined;
+  lines: LineRange | undefined;
+}
+
+export interface LineRange {
+  start: number;
+  end: number;
 }
