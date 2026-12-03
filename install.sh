@@ -84,6 +84,10 @@ if [[ -L ~/.pi/agent/themes || ! -e ~/.pi/agent/themes ]]; then
   mkdir -p ~/.pi/agent
   ln -sfnv ~/config/pi/themes ~/.pi/agent/themes
 fi
+if [[ -L ~/.pi/agent/sandbox-profiles || ! -e ~/.pi/agent/sandbox-profiles ]]; then
+  mkdir -p ~/.pi/agent
+  ln -sfnv ~/config/pi/sandbox-profiles ~/.pi/agent/sandbox-profiles
+fi
 if [[ -L ~/.pi/agent/settings.json || ! -e ~/.pi/agent/settings.json ]]; then
   mkdir -p ~/.pi/agent
   ln -sfnv ~/config/pi/settings.json ~/.pi/agent/settings.json

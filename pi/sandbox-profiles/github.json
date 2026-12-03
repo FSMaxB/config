@@ -1,0 +1,23 @@
+{
+  "triggers": {
+    "commands": ["gh"],
+    "patterns": []
+  },
+  "filesystem": {
+    "read": ["~/.local/state/gh"],
+    "write": ["~/.local/state/gh", "~/.cache/gh/**"],
+    "secretRead": [
+      "~/.config/gh",
+      "~/Library/Keychains/login.keychain-db",
+      "~/.ssh/config"
+    ]
+  },
+  "network": {
+    "access": "listed",
+    "allowedDomains": ["api.github.com"],
+    "allowLocalBinding": false,
+    "allowUnixSockets": [],
+    "enableWeakerNetworkIsolation": true
+  },
+  "path": []
+}

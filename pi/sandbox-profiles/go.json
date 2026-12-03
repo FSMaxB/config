@@ -1,0 +1,27 @@
+{
+  "triggers": {
+    "commands": ["go", "gofmt"],
+    "patterns": []
+  },
+  "filesystem": {
+    "read": [
+      "~/go/**",
+      "~/Library/Caches/go-build/**",
+      "~/Library/Application Support/go/**"
+    ],
+    "write": [
+      "~/go/**",
+      "~/Library/Caches/go-build/**",
+      "~/Library/Application Support/go/**"
+    ],
+    "secretRead": []
+  },
+  "network": {
+    "access": "listed",
+    "allowedDomains": ["proxy.golang.org", "sum.golang.org"],
+    "allowLocalBinding": false,
+    "allowUnixSockets": [],
+    "enableWeakerNetworkIsolation": true
+  },
+  "path": []
+}
