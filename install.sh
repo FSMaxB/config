@@ -53,6 +53,10 @@ if [[ ! -e ~/.config/tuicr/config.toml ]]; then
   mkdir -p ~/.config/tuicr
   ln -s ~/config/tuicr-config.toml ~/.config/tuicr/config.toml
 fi
+if [[ ! -e ~/.config/zellij/config.kdl ]]; then
+  mkdir -p ~/.config/zellij
+  ln -s ~/config/zellij-config.kdl ~/.config/zellij/config.kdl
+fi
 
 if [[ ! -e ~/.claude/CLAUDE.md ]]; then
   mkdir -p ~/.claude
