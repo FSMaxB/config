@@ -1,0 +1,33 @@
+{
+  "triggers": {
+    "commands": ["cargo"],
+    "patterns": []
+  },
+  "filesystem": {
+    "read": [
+      "~/.cargo/registry/**",
+      "~/.cargo/git/**",
+      "~/.cargo/.package-cache",
+      "~/.cargo/.package-cache-mutate",
+      "~/.cargo/.global-cache",
+      "~/.cargo/.global-cache-journal"
+    ],
+    "write": [
+      "~/.cargo/registry/**",
+      "~/.cargo/git/**",
+      "~/.cargo/.package-cache",
+      "~/.cargo/.package-cache-mutate",
+      "~/.cargo/.global-cache",
+      "~/.cargo/.global-cache-journal"
+    ],
+    "secretRead": []
+  },
+  "network": {
+    "access": "listed",
+    "allowedDomains": ["crates.io", "index.crates.io", "static.crates.io", "github.com"],
+    "allowLocalBinding": false,
+    "allowUnixSockets": [],
+    "enableWeakerNetworkIsolation": false
+  },
+  "path": []
+}
