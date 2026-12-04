@@ -201,6 +201,11 @@ export function deleteQueryLane(sessionId: string | undefined): void {
 	} else store.sessionLanes.delete(sessionId);
 }
 
+/** Whether a query is running in the lane. Never creates the lane. */
+export function hasActiveQueryInLane(laneId: string): boolean {
+	return queryLaneStore().sessionLanes.get(laneId)?.current.activeQuery !== undefined;
+}
+
 export function clearQueryLanes(): void {
 	const store = queryLaneStore();
 	store.sessionLanes.clear();

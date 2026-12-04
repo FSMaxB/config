@@ -262,6 +262,12 @@ export function getSharedSession(): SessionState | undefined {
 		: store.sessions.get(sessionId);
 }
 
+/** The record of another lane than the current one, for a request that
+ *  continues that lane's conversation without joining it. */
+export function getSharedSessionInLane(laneId: string): SessionState | undefined {
+	return sharedSessionLaneStore().sessions.get(laneId);
+}
+
 export function __testSharedSessionLaneCount(): number {
 	return sharedSessionLaneStore().sessions.size;
 }

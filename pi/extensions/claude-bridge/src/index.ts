@@ -4,13 +4,14 @@ import type { AssistantMessage, AssistantMessageEventStream, Message, Model, Pro
 import * as piAi from "@earendil-works/pi-ai";
 import type { ExtensionAPI, SessionProjection } from "@earendil-works/pi-coding-agent";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { deleteSession } from "cc-session-io";
 import type { Base64ImageSource, ContentBlockParam } from "@anthropic-ai/sdk/resources";
 import { PROVIDER_ID, messageContentToText } from "./convert.js";
 import { buildModels } from "./models.js";
 import { MCP_SERVER_NAME, MCP_TOOL_PREFIX } from "./skills.js";
 import { extractAllToolResults as _extractAllToolResults } from "./extract-tool-results.js";
 import type { McpResult } from "./extract-tool-results.js";
-import { currentQueryContext, deleteQueryLane, drainStrandedToolCalls, stackDepth, pushContext, summarizeDroppedUserMessages, takeQueuedOrParkedResult, toolCallDrainCause } from "./query-state.js";
+import { currentQueryContext, deleteQueryLane, drainStrandedToolCalls, hasActiveQueryInLane, stackDepth, pushContext, summarizeDroppedUserMessages, takeQueuedOrParkedResult, toolCallDrainCause } from "./query-state.js";
 import type { DeferredUserMessage, QueryRestartRequest, QueryContext } from "./query-state.js";
 import { abortRebuildReason, abortSdkQuery, closeSdkQuery, interruptSdkQuery, teardownQuery } from "./query-teardown.js";
 import { abortExitGraceMs, createChildExitTracker } from "./child-exit.js";
@@ -24,9 +25,10 @@ import { resolveGetModels } from "./pi-ai-compat.js";
 import { conversationMessages } from "./transcript.js";
 import { debug, diagDump, makeCliDebugOptions, moduleInstanceId, shortId, shortIdOrNone } from "./debug.js";
 import { preflightClaudeExecutable, resolveClaudeExecutable } from "./claude-executable.js";
-import { appendIntegrityEntry, argumentKeys, deleteSharedSessionLane, getExtensionApi, getSharedSession, markSessionForRebuild, recordStartedLane, reportToolResultMismatch, safeNotify, safeToolCallSummary, setExtensionApi, setPiUI, setSharedSession, takeStartedLane } from "./bridge-state.js";
+import { appendIntegrityEntry, argumentKeys, deleteSharedSessionLane, getExtensionApi, getSharedSession, getSharedSessionInLane, markSessionForRebuild, recordStartedLane, reportToolResultMismatch, safeNotify, safeToolCallSummary, setExtensionApi, setPiUI, setSharedSession, takeStartedLane } from "./bridge-state.js";
 import type { SessionState } from "./bridge-state.js";
-import { cancelScheduledSessionPersistence, claudeSessionPairsToolCalls, conversationFingerprint, restoreSharedSessionFromPi, schedulePersistSharedSession, syncSharedSession } from "./session-persistence.js";
+import { cancelScheduledSessionPersistence, claudeSessionPairsToolCalls, conversationFingerprint, planSideRequest, restoreSharedSessionFromPi, schedulePersistSharedSession, syncSharedSession } from "./session-persistence.js";
+import type { SideRequestPlan } from "./session-persistence.js";
 import { STREAM_IDLE_BACKOFF_HINT_MS, activeStreamIdleWatchdogs, buildStreamIdleTimeoutErrorMessage, createStreamIdleWatchdog, formatDurationShort, streamIdleTimeoutMsFromEnvironment } from "./stream-idle-watchdog.js";
 import { RATE_LIMIT_TOKEN } from "./rate-limit.js";
 import { mapToolArguments } from "./tool-mapping.js";
@@ -150,10 +152,13 @@ function streamClaudeAgentSdkInLane(model: Model<Api>, context: TranscriptContex
 	// The lane this request runs in, for callbacks that fire OUTSIDE it: an
 	// AbortSignal listener runs in the aborter's async context, not ours.
 	const laneId = currentRequestLaneId();
-	// Every cacheRetention "none" request runs in a private lane (see
-	// requestLaneId) that nothing references once the request settles, so
+	// A side request continues the recorded conversation in a throwaway fork
+	// instead of becoming part of it (see planSideRequest).
+	const sideRequest = options?.disableContinuation === true && options.cacheRetention !== "none";
+	// Every cacheRetention "none" and every side request runs in a private lane
+	// (see requestLaneId) that nothing references once the request settles, so
 	// release it then.
-	const ephemeralLane = laneId !== undefined && options?.cacheRetention === "none";
+	const ephemeralLane = laneId !== undefined && (options?.cacheRetention === "none" || options?.disableContinuation === true);
 	const releaseEphemeralLane = (): void => {
 		if (!ephemeralLane) return;
 		deleteSharedSessionLane(laneId);
@@ -388,6 +393,18 @@ function streamClaudeAgentSdkInLane(model: Model<Api>, context: TranscriptContex
 		return stream;
 	}
 
+	// A side request is refused before anything is spawned or any state is touched.
+	const sidePlan = sideRequest ? planSideRequestInLane(conversation, options.sessionId) : undefined;
+	if (sidePlan?.kind === "rejected") {
+		debug(`provider: side request not served: ${sidePlan.reason}`);
+		queueMicrotask(() => {
+			stream.push({ type: "error", reason: "error", error: standaloneErrorMessage(model, "error", `Side request not served: ${sidePlan.reason}`) });
+			stream.end();
+			releaseEphemeralLane();
+		});
+		return stream;
+	}
+
 	const recordBillingIdentity = beginBillingIdentityAttempt();
 
 	// Fail-fast credential re-check (only for a fresh query — NEVER for
@@ -451,7 +468,7 @@ function streamClaudeAgentSdkInLane(model: Model<Api>, context: TranscriptContex
 	currentQueryContext().reportedHistoryRestartDecline = false;
 	// A reentrant query never claims the shared record; a foreign-conversation
 	// one-shot joins it below once syncSharedSession has ruled.
-	currentQueryContext().detachedFromSharedSession = isReentrant;
+	currentQueryContext().detachedFromSharedSession = isReentrant || sideRequest;
 
 	const { mcpTools, customToolNameToSdk, customToolNameToPi } = resolveMcpTools(context);
 
@@ -471,9 +488,12 @@ function streamClaudeAgentSdkInLane(model: Model<Api>, context: TranscriptContex
 	// subagent's turn into the parent's conversation of record. It runs as a
 	// clean one-shot instead (Case-1 semantics — no resume, prompt is the
 	// trailing message; the child session id lives in the QueryContext only).
-	const syncResult = isReentrant
-		? { sessionId: undefined, promptStart: conversation.length - 1 }
-		: syncSharedSession(conversation, cwd, customToolNameToSdk, model.id);
+	// A side request resumes the recorded session in a fork and never syncs it.
+	const syncResult = sidePlan?.kind === "fork"
+		? { sessionId: sidePlan.sessionId, promptStart: sidePlan.promptStart, forkAt: sidePlan.forkAt }
+		: isReentrant
+			? { sessionId: undefined, promptStart: conversation.length - 1 }
+			: syncSharedSession(conversation, cwd, customToolNameToSdk, model.id);
 	const { sessionId: resumeSessionId, promptStart, forkAt } = syncResult;
 	// A FOREIGN-conversation query (conversation-fingerprint mismatch against
 	// the shared record — a subagent-shaped request arriving while the parent
@@ -490,7 +510,10 @@ function streamClaudeAgentSdkInLane(model: Model<Api>, context: TranscriptContex
 	// next idle-window foreign query. The prompt's anchor is the fallback: once
 	// a tool-result callback has shown this query the first assistant message,
 	// persistSession stamps that context's anchor instead.
-	const conversationFp = isReentrant || foreignContext ? undefined : conversationFingerprint(conversation);
+	// None of them has a claim on the shared record: a side request continues the recorded
+	// conversation without becoming part of it.
+	const detached = isReentrant || foreignContext || sideRequest;
+	const conversationFp = detached ? undefined : conversationFingerprint(conversation);
 	const promptMessages = conversation.slice(promptStart);
 	const promptBlocks = extractUserPromptBlocks(promptMessages);
 	let promptText = extractUserPrompt(promptMessages) ?? "";
@@ -535,6 +558,7 @@ function streamClaudeAgentSdkInLane(model: Model<Api>, context: TranscriptContex
 		reasoning: options?.reasoning,
 		resumeSessionId,
 		forkAt,
+		fork: sideRequest,
 		mcpServers,
 		claudeExecutable,
 		spawnClaudeCodeProcess: childExits.spawn,
@@ -565,7 +589,7 @@ function streamClaudeAgentSdkInLane(model: Model<Api>, context: TranscriptContex
 	// record with the child's session id and cursor. A foreign-conversation
 	// one-shot has exactly the same non-claim on the record.
 	const persistSession = (next: SessionState | undefined): void => {
-		if (isReentrant || foreignContext) return;
+		if (detached) return;
 		// A history replacement pi made while this query ran describes PI's
 		// messages, not this query, so every record the query writes — this
 		// turn's, a terminal failure's, a continuation's — has to keep it.
@@ -584,7 +608,7 @@ function streamClaudeAgentSdkInLane(model: Model<Api>, context: TranscriptContex
 		setSharedSession(replaced && conversationAnchor ? { conversationFingerprint: conversationAnchor, ...replaced } : replaced);
 	};
 	const markRebuildForThisQuery = (reason: string, options: { forceRotate?: boolean } = {}): void => {
-		if (isReentrant || foreignContext) return;
+		if (detached) return;
 		markSessionForRebuild(reason, options);
 	};
 	//  invariant: a deferred (mid-query) user message may be dropped only
@@ -685,6 +709,23 @@ function streamClaudeAgentSdkInLane(model: Model<Api>, context: TranscriptContex
 			options.signal.addEventListener("abort", onAbort, { once: true });
 		}
 	}
+
+	// The fork a side request ran in is a throwaway copy of the recorded session. It is
+	// deleted once its child has exited, so no writer is left, and never when it is the
+	// recorded session itself.
+	const discardSideFork = async (forkId: string | undefined): Promise<void> => {
+		if (!sideRequest || forkId === undefined || forkId === sidePlan?.sessionId) return;
+		if (await childExits.awaitExit(abortExitGraceMs) === "still-running") {
+			debug(`provider: side request fork ${shortId(forkId)} left in place: its Claude Code process is still running`);
+			return;
+		}
+		try {
+			deleteSession(forkId, cwd, process.env.CLAUDE_CONFIG_DIR);
+			debug(`provider: side request fork ${shortId(forkId)} deleted`);
+		} catch (error) {
+			debug(`provider: side request fork ${shortId(forkId)} not deleted:`, error);
+		}
+	};
 
 	const surfaceFailure = (failure: ClaudeAttemptFailure, aborted = false): void => {
 		const output = abortContext.turnOutput;
@@ -820,7 +861,7 @@ function streamClaudeAgentSdkInLane(model: Model<Api>, context: TranscriptContex
 			// deferred messages for the parent to handle after it finishes.
 			try {
 				// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the abort handler sets wasAborted while the continuation queries below await
-				while (!isReentrant && !wasAborted) {
+				while (!isReentrant && !sideRequest && !wasAborted) {
 					const steer = abortContext.deferredUserMessages.shift();
 					if (steer === undefined) break;
 					const steerPreview = (steer.text || "[image-only]").slice(0, PROMPT_LOG_PREVIEW_CHARACTERS);
@@ -940,6 +981,7 @@ function streamClaudeAgentSdkInLane(model: Model<Api>, context: TranscriptContex
 			teardownQuery(abortContext, sdkQuery, cause, cwd, isReentrant ? "reentrant" : "outermost");
 			closeSdkQuery(sdkQuery);
 		})
+		.then(() => discardSideFork(abortContext.claudeSessionId))
 		.then(async () => {
 			// Runs AFTER teardown: the replacement is
 			// a fresh outermost query over Pi's new context, and its events belong to
@@ -1268,6 +1310,14 @@ function standaloneErrorMessage(model: Model<Api>, stopReason: "error" | "aborte
 	};
 }
 
+/** Plans a side request against the record of the conversation it continues, which lives in
+ *  the lane of `options.sessionId`, not in the side request's own lane. A conversation whose
+ *  query is running cannot be forked: its session file is still being written. */
+function planSideRequestInLane(conversation: readonly Message[], sessionId: string | undefined): SideRequestPlan {
+	if (sessionId === undefined) return { kind: "rejected", reason: "the request names no session to continue" };
+	if (hasActiveQueryInLane(sessionId)) return { kind: "rejected", reason: "the conversation has a running query" };
+	return planSideRequest(conversation, getSharedSessionInLane(sessionId));
+}
 
 export default function (pi: ExtensionAPI): void {
 	setExtensionApi(pi);
@@ -1463,9 +1513,15 @@ export function streamClaudeAgentSdk(model: Model<Api>, context: TranscriptConte
  *  continues the session's conversation. In the session's lane, such a
  *  request is taken for a tool-result callback of the running query, and
  *  releasing the lane afterwards deletes the session's state. A private lane
- *  per request makes it an ordinary fresh query. */
+ *  per request makes it an ordinary fresh query.
+ *
+ *  A `disableContinuation` request continues the conversation of
+ *  `options.sessionId` without becoming part of it (see planSideRequest), so it
+ *  gets a private lane too: in the session's lane it would move the record's
+ *  cursor past a message pi never records. */
 function requestLaneId(options?: SimpleStreamOptions): string | undefined {
 	if (options?.cacheRetention === "none") return `one-shot:${randomUUID()}`;
+	if (options?.disableContinuation === true) return `side:${randomUUID()}`;
 	return options?.sessionId;
 }
 

@@ -22,7 +22,7 @@ const REASONING_TO_EFFORT: Record<ThinkingLevel, EffortLevel> = {
 };
 
 export function buildClaudeQueryOptions(input: BuildClaudeQueryOptionsInput): BuiltClaudeQueryOptions {
-	const { cwd, requestedModel, bridgeConfig, systemPrompt, tools, reasoning, resumeSessionId, forkAt, mcpServers, claudeExecutable, spawnClaudeCodeProcess } = input;
+	const { cwd, requestedModel, bridgeConfig, systemPrompt, tools, reasoning, resumeSessionId, forkAt, fork, mcpServers, claudeExecutable, spawnClaudeCodeProcess } = input;
 	const providerSettings = bridgeConfig.provider ?? {};
 	const systemPromptMode = systemPromptModeForQuery(tools, systemPrompt);
 	const appendSystemPrompt = systemPromptMode === "claude-code-preset" && providerSettings.appendSystemPrompt !== false;
@@ -82,7 +82,7 @@ export function buildClaudeQueryOptions(input: BuildClaudeQueryOptionsInput): Bu
 		extraArgs: extraArguments,
 		...(effort ? { effort } : {}),
 		...(settingSources ? { settingSources } : {}),
-		...(resumeSessionId ? { resume: resumeSessionId, ...(forkAt ? { resumeSessionAt: forkAt, forkSession: true } : {}) } : {}),
+		...(resumeSessionId ? { resume: resumeSessionId, ...(forkAt || fork ? { forkSession: true } : {}), ...(forkAt ? { resumeSessionAt: forkAt } : {}) } : {}),
 		...(claudeExecutable ? { pathToClaudeCodeExecutable: claudeExecutable } : {}),
 		spawnClaudeCodeProcess: spawnClaudeCodeProcess ?? spawnClaudeCodeWithDiagnostics,
 		...makeCliDebugOptions("provider"),
@@ -136,6 +136,8 @@ export interface BuildClaudeQueryOptionsInput {
 	resumeSessionId: string | undefined;
 	/** Record uuid to truncate the resumed session at; the query then forks into a new session id. Ignored without `resumeSessionId`. */
 	forkAt?: string;
+	/** Resume into a new session id instead of continuing `resumeSessionId`; a `forkAt` truncates the resumed session first. Ignored without `resumeSessionId`. */
+	fork?: boolean;
 	mcpServers?: Record<string, McpSdkServerConfigWithInstance>;
 	claudeExecutable?: string;
 	/** Replaces the default spawn so the caller can observe the child; defaults to spawnClaudeCodeWithDiagnostics. */

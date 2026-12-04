@@ -442,6 +442,31 @@ export function syncSharedSession(
 	return { sessionId: session.sessionId, promptStart: messages.length - 1 };
 }
 
+// A side request continues the recorded Claude Code session in a throwaway fork, so the prompt
+// cache is read but the session and its record stay as they are. It is served only when the
+// context is exactly the recorded conversation plus one user message; anything else would
+// need a REBUILD, a full cache write that defeats the purpose of a side request.
+export function planSideRequest(messages: readonly Message[], record: SessionState | undefined): SideRequestPlan {
+	if (record === undefined) return { kind: "rejected", reason: "no Claude Code session is recorded for this conversation" };
+	if (record.needsRebuild) return { kind: "rejected", reason: "the Claude Code session is waiting for a rebuild" };
+	const incomingFingerprint = conversationFingerprint(messages);
+	if (
+		record.conversationFingerprint !== undefined && incomingFingerprint !== undefined &&
+		!conversationFingerprintsMatch(record.conversationFingerprint, incomingFingerprint)
+	) {
+		return { kind: "rejected", reason: "the context belongs to another conversation" };
+	}
+	const batch = planIncrementalPromptBatch(messages, record.cursor, record.interruptedToolCallIds ?? []);
+	if (batch?.userMessageCount !== 1 || batch.promptStart !== messages.length - 1) {
+		return { kind: "rejected", reason: "the context does not extend the Claude Code session by exactly one user message" };
+	}
+	return { kind: "fork", sessionId: record.sessionId, promptStart: batch.promptStart, forkAt: record.forkAt };
+}
+
+export type SideRequestPlan =
+	| { kind: "fork"; sessionId: string; promptStart: number; forkAt: string | undefined }
+	| { kind: "rejected"; reason: string };
+
 /** Identity anchor for a pi conversation, encoded component-wise as
  *  `u:<12hex>` (short sha256 of the FIRST user message's normalized text) or
  *  `u:<12hex>|a:<12hex>` (plus the FIRST assistant message's text and tool
