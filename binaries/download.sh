@@ -5,13 +5,13 @@ set -euxo pipefail
 STARSHIP_VERSION="1.27.0"
 STARSHIP_BASE_URL="https://github.com/starship/starship/releases/download/v${STARSHIP_VERSION}"
 
-ZELLIJ_VERSION="0.46.0"
+ZELLIJ_VERSION="0.46.1"
 ZELLIJ_BASE_URL="https://github.com/zellij-org/zellij/releases/download/v${ZELLIJ_VERSION}"
 
-BAT_VERSION="0.26.1"
+BAT_VERSION="0.27.0"
 BAT_BASE_URL="https://github.com/sharkdp/bat/releases/download/v${BAT_VERSION}"
 
-JJ_VERSION="0.47.1"
+JJ_VERSION="0.48.0"
 JJ_BASE_URL="https://github.com/jj-vcs/jj/releases/download/v${JJ_VERSION}"
 
 JQ_VERSION="1.8.2"
@@ -38,8 +38,8 @@ function download_platform() {
 			JQ_NAME="linux-arm64"
 			CRIT_NAME="linux-arm64"
 			FZF_NAME="linux_arm64"
-			BAT_SHA256="6369242c584065f195fb20cb36fbd7cb63ae690605bbe89868a7596b596c2c23"
-			JJ_SHA256="0f300e1576de8dabe0a9dedf0b87ae44f8accea5cf54d9a342a51061c1fb1bcd"
+			BAT_SHA256="4a071fc6bcf3cd6eca70981b172cf0f0e25ba8caa286daddaf4303576172f9bd"
+			JJ_SHA256="70e76772b37f5ef6bab8f896958b9bff9c9ace880b7219f7ca22a31887603dd9"
 			TUICR_SHA256="01ad73bfbfe957709c4e8d834d988f903159b94e0597cd14758110a0e3e89127"
 			;;
 		Linux/x86_64)
@@ -47,8 +47,8 @@ function download_platform() {
 			JQ_NAME="linux-amd64"
 			CRIT_NAME="linux-amd64"
 			FZF_NAME="linux_amd64"
-			BAT_SHA256="0dcd8ac79732c0d5b136f11f4ee00e581440e16a44eab5b3105b611bbf2cf191"
-			JJ_SHA256="d4b657f622ee50929c8916466dfa3d6a6c17a0a32b50e7b2c793707ec9ebcad7"
+			BAT_SHA256="350b244087c555d316f82c3c2ee45e3273b4dac2530890be892452eb8aa3d22c"
+			JJ_SHA256="8b9f6a597d9c06a6e12cc4462438ce0b19c8bf493344423f8d66a099601ffd2e"
 			TUICR_SHA256="bbd7a358c8450613177359bfbcc4bdbba68c98835311c5e424053a005610c9d2"
 			;;
 		Darwin/arm64)
@@ -56,8 +56,8 @@ function download_platform() {
 			JQ_NAME="macos-arm64"
 			CRIT_NAME="darwin-arm64"
 			FZF_NAME="darwin_arm64"
-			BAT_SHA256="e30beff26779c9bf60bb541e1d79046250cb74378f2757f8eb250afddb19e114"
-			JJ_SHA256="50129b527f7cd6aef82aebd4bb2b670bb56766adc509ef3279c4327aa3592255"
+			BAT_SHA256="3bd50d70e1a2c52c57b4ffaaee3113595ec970604bf1b4e2e0992e3e1752c23b"
+			JJ_SHA256="b07c08bb399066b4997322f368a2b55c0cac904e20027a2cd8ba0dbbcca65ede"
 			TUICR_SHA256="082eb71cb9d6513f47d9571975f31a84318bc08893a306d110112ee6edabd276"
 			;;
 		*)
