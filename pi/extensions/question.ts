@@ -1,15 +1,11 @@
-import type {
-  AgentToolResult,
-  ExtensionAPI,
-  ExtensionUIContext,
-} from "@earendil-works/pi-coding-agent";
+import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { registerToolWithGuidelines } from "./lib/register-tool.ts";
-import { selectWithDefault } from "./lib/select-with-default.ts";
+import { describeAnswer, QuestionState } from "./lib/question-state.ts";
+import type { QuestionAnswer, QuestionOption } from "./lib/question-state.ts";
+import { askInWidget } from "./lib/question-widget.ts";
 import { isRecord, nonEmpty, stringProperty } from "./lib/untyped.ts";
-
-const FREEFORM_SENTINEL = "✏️  Type custom response...";
 
 export default function (pi: ExtensionAPI): void {
   registerToolWithGuidelines(pi, {
@@ -80,7 +76,7 @@ export default function (pi: ExtensionAPI): void {
         .filter((option) => option !== undefined);
 
       // Tool details are stored as JSON, so a missing response is null.
-      const result = (text: string, response: QuestionResponse | null, error?: string): AgentToolResult<QuestionDetails> => ({
+      const result = (text: string, response: QuestionAnswer | null, error?: string): AgentToolResult<QuestionDetails> => ({
         content: [{ type: "text", text }],
         details: {
           question,
@@ -107,9 +103,8 @@ export default function (pi: ExtensionAPI): void {
         );
       }
 
-      const prompt = buildPrompt(question, normalizedContext);
-
       if (!context.hasUI) {
+        const prompt = buildPrompt(question, normalizedContext);
         const optionText =
           options.length > 0
             ? `\n\nOptions:\n${formatOptionList(options)}`
@@ -122,34 +117,14 @@ export default function (pi: ExtensionAPI): void {
         );
       }
 
-      const freeform = allowFreeform ? "allowed" : "forbidden";
-      const outcome =
-        options.length === 0
-          ? await askFreeform(context.ui, prompt)
-          : allowMultiple
-            ? await askMultiple(context.ui, prompt, options, freeform)
-            : await askSingle(context.ui, prompt, options, freeform);
-
-      if (outcome.kind === "cancelled")
-        return cancelled("User cancelled the question");
-
-      if (outcome.kind === "unparseable") {
-        return failure(
-          `Could not match "${outcome.input}" to any option. Expected comma-separated option numbers, ranges, or "all" (for example 1,3-5) within 1 to ${options.length}, or exact option titles. Call question again.`,
-        );
-      }
-
-      const summary =
-        outcome.kind === "freeform"
-          ? outcome.text
-          : outcome.selections.join(", ");
-      const unresolved =
-        outcome.kind === "selection" ? (outcome.unresolved ?? []) : [];
-      const warning =
-        unresolved.length > 0
-          ? ` (could not interpret: ${unresolved.join(", ")} — confirm with the user before relying on this answer)`
-          : "";
-      return result(`User answered: ${summary}${warning}`, outcome);
+      const state = QuestionState.open(
+        options,
+        allowMultiple ? "multiple" : "single",
+        allowFreeform ? "allowed" : "forbidden",
+      );
+      const end = await askInWidget(context.ui, { question, context: normalizedContext }, state, signal);
+      if (end.kind === "cancelled") return cancelled("User cancelled the question");
+      return result(`User answered: ${describeAnswer(end.answer)}`, end.answer);
     },
 
     renderCall(toolArguments, theme) {
@@ -194,12 +169,7 @@ export default function (pi: ExtensionAPI): void {
       if (response.kind === "freeform") {
         text += theme.fg("muted", "(wrote) ");
       }
-      text += theme.fg(
-        "accent",
-        response.kind === "freeform"
-          ? response.text
-          : response.selections.join(", "),
-      );
+      text += theme.fg("accent", describeAnswer(response));
 
       if (renderOptions.expanded) {
         text += "\n" + theme.fg("dim", `Q: ${stringProperty(fields, "question") ?? ""}`);
@@ -213,12 +183,15 @@ export default function (pi: ExtensionAPI): void {
   });
 }
 
-function parseResponse(value: unknown): QuestionResponse | undefined {
+function parseResponse(value: unknown): QuestionAnswer | undefined {
   if (!isRecord(value)) return undefined;
   if (value.kind === "freeform" && typeof value.text === "string") return { kind: "freeform", text: value.text };
-  if (value.kind === "selection" && Array.isArray(value.selections)) {
-    const selections: unknown[] = value.selections;
-    return { kind: "selection", selections: selections.filter((selection) => typeof selection === "string") };
+  if (!Array.isArray(value.selections)) return undefined;
+  const unknownSelections: unknown[] = value.selections;
+  const selections = unknownSelections.filter((selection) => typeof selection === "string");
+  if (value.kind === "selection") return { kind: "selection", selections };
+  if (value.kind === "selection-and-text" && typeof value.text === "string") {
+    return { kind: "selection-and-text", selections, text: value.text };
   }
   return undefined;
 }
@@ -228,142 +201,12 @@ interface QuestionDetails {
   context?: string;
   options: QuestionOption[];
   // null when the user cancelled or the question failed.
-  response: QuestionResponse | null;
+  response: QuestionAnswer | null;
   error?: string;
 }
 
 function buildPrompt(question: string, context: string | undefined): string {
   return context ? `${question}\n\nContext:\n${context}` : question;
-}
-
-async function askSingle(
-  ui: ExtensionUIContext,
-  prompt: string,
-  options: readonly QuestionOption[],
-  freeform: "allowed" | "forbidden",
-): Promise<AskOutcome> {
-  // select() only takes strings, so descriptions have to ride along in the label
-  // and be mapped back by position afterwards.
-  const displays = options.map(({ title, description }) =>
-    description ? `${title} — ${description}` : title,
-  );
-  if (freeform === "allowed") displays.push(FREEFORM_SENTINEL);
-
-  // selectWithDefault windows long option lists (the question tool can pass
-  // more options than fit on screen), starts at the first option, and repeats
-  // an option that is cut to one row in full in a pane below the list.
-  const picked = await selectWithDefault(ui, prompt, displays, displays[0], "question");
-  if (isCancelled(picked)) return { kind: "cancelled" };
-  if (picked === FREEFORM_SENTINEL)
-    return askFreeform(ui, `${prompt}\n\nOptions (for reference):\n${formatOptionList(options)}`);
-
-  const index = displays.indexOf(picked);
-  return index >= 0 && index < options.length
-    ? { kind: "selection", selections: [options[index].title] }
-    : { kind: "cancelled" };
-}
-
-async function askMultiple(
-  ui: ExtensionUIContext,
-  prompt: string,
-  options: readonly QuestionOption[],
-  freeform: "allowed" | "forbidden",
-): Promise<AskOutcome> {
-  const body = `${prompt}\n\nOptions (numbers, ranges, or "all" — e.g. 1,3-5,8):\n${formatOptionList(options)}`;
-  const reply = await ui.input(body, "e.g. 1,3-5 or all");
-  if (isCancelled(reply)) return { kind: "cancelled" };
-
-  const { selections, unresolved } = resolveSelectionTokens(reply, options);
-  if (selections.length > 0)
-    return { kind: "selection", selections, unresolved };
-
-  const trimmed = reply.trim();
-  if (!trimmed) return { kind: "cancelled" };
-  if (looksLikeSelectionSyntax(trimmed))
-    return { kind: "unparseable", input: trimmed };
-  return freeform === "allowed"
-    ? { kind: "freeform", text: trimmed }
-    : { kind: "unparseable", input: trimmed };
-}
-
-function looksLikeSelectionSyntax(input: string): boolean {
-  const tokens = input.split(",").map((token) => token.trim()).filter(Boolean);
-  return (
-    tokens.length > 0 &&
-    tokens.every(
-      (token) =>
-        token === "*" ||
-        token.toLowerCase() === "all" ||
-        RANGE_PATTERN.test(token) ||
-        /^[0-9]+$/.test(token),
-    )
-  );
-}
-
-async function askFreeform(
-  ui: ExtensionUIContext,
-  prompt: string,
-): Promise<AskOutcome> {
-  const answer = await ui.input(prompt, "Type your answer...");
-  if (isCancelled(answer)) return { kind: "cancelled" };
-
-  const trimmed = answer.trim();
-  return trimmed ? { kind: "freeform", text: trimmed } : { kind: "cancelled" };
-}
-
-type AskOutcome =
-  | QuestionResponse
-  | { kind: "cancelled" }
-  | { kind: "unparseable"; input: string };
-
-type QuestionResponse =
-  | { kind: "selection"; selections: string[]; unresolved?: string[] }
-  | { kind: "freeform"; text: string };
-
-function resolveSelectionTokens(
-  input: string,
-  options: readonly QuestionOption[],
-): SelectionTokens {
-  const selections: string[] = [];
-  const unresolved: string[] = [];
-  for (const token of input.split(",")) {
-    const trimmed = token.trim();
-    if (!trimmed) continue;
-
-    const matched = resolveToken(trimmed, options);
-    if (matched.length > 0) selections.push(...matched);
-    else unresolved.push(trimmed);
-  }
-  return { selections: [...new Set(selections)], unresolved };
-}
-
-interface SelectionTokens {
-  selections: string[];
-  unresolved: string[];
-}
-
-const RANGE_PATTERN = /^(\d+)\s*[-–—]\s*(\d+)$/;
-
-function resolveToken(token: string, options: readonly QuestionOption[]): string[] {
-  const titles = options.map(({ title }) => title);
-  if (token === "*" || token.toLowerCase() === "all") return titles;
-
-  const range = RANGE_PATTERN.exec(token);
-  if (range) {
-    const [start, end] = [Number(range[1]), Number(range[2])];
-    const [first, last] = start <= end ? [start, end] : [end, start];
-    if (first >= 1 && last <= titles.length)
-      return titles.slice(first - 1, last);
-  }
-
-  const position = Number(token);
-  if (Number.isInteger(position) && position >= 1 && position <= titles.length)
-    return [titles[position - 1]];
-
-  const match = titles.find(
-    (title) => title.toLowerCase() === token.toLowerCase(),
-  );
-  return match ? [match] : [];
 }
 
 function formatOptionList(options: readonly QuestionOption[]): string {
@@ -387,15 +230,4 @@ function coerceOption(option: unknown): QuestionOption | undefined {
   if (typeof title !== "string" || !title.trim()) return undefined;
   const trimmedDescription = typeof description === "string" ? description.trim() : undefined;
   return trimmedDescription ? { title: title.trim(), description: trimmedDescription } : { title: title.trim() };
-}
-
-interface QuestionOption {
-  title: string;
-  description?: string;
-}
-
-function isCancelled(
-  value: string | undefined | null,
-): value is undefined | null {
-  return value === undefined || value === null;
 }
