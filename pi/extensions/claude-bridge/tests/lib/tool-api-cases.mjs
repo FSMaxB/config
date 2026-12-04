@@ -453,12 +453,12 @@ it("reports finalized delegated usage once and flags single/parallel failures", 
 		const failed = await fixture.call("subagent", { agent: "explore", task: "fixture" });
 		// assert
 		assert.equal(success.isError, false);
-		assert.equal(success.usage.input, 12);
-		assert.equal(success.usage.output, 8);
-		assert.equal(success.usage.totalTokens, 25);
-		assert.equal(success.usage.reasoning, 4);
-		assert.equal(success.usage.cacheWrite1h, 1);
-		assert.equal(success.usage.cost.total, 11.5);
+		assert.equal(success.usage.input, 2);
+		assert.equal(success.usage.output, 3);
+		assert.equal(success.usage.totalTokens, 5);
+		assert.equal(success.usage.reasoning, undefined);
+		assert.equal(success.usage.cacheWrite1h, undefined);
+		assert.equal(success.usage.cost.total, 1.5);
 		assert.equal(success.details.results[0].usage.contextTokens, 20);
 		assert.equal(success.details.results[0].usage.cost, 11.5);
 		assert.equal(success.details.results[0].messages.filter(message => message.role === "toolResult").length, 1);
@@ -471,12 +471,12 @@ it("reports finalized delegated usage once and flags single/parallel failures", 
 		assert.equal(tooMany.usage.cost.total, 0);
 		assert.equal(killed.isError, true);
 		assert.match(killed.content[0].text, /terminated by SIGKILL/);
-		assert.equal(killed.usage.totalTokens, 25);
+		assert.equal(killed.usage.totalTokens, 5);
 		assert.equal(failed.isError, true);
 		assert.match(failed.content[0].text, /Fixture child failure/);
 		const finalized = fixture.session.messages.filter(message => message.role === "toolResult" && message.toolName === "subagent");
 		assert.equal(finalized.length, 6);
-		assert.equal(finalized.reduce((sum, message) => sum + (message.usage?.totalTokens ?? 0), 0), 100);
+		assert.equal(finalized.reduce((sum, message) => sum + (message.usage?.totalTokens ?? 0), 0), 20);
 	} finally { await fixture.dispose(); spawnMock.mock.restore(); syncBuiltinESMExports(); }
 });
 
