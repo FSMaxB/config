@@ -1,0 +1,35 @@
+{
+  "triggers": {
+    "commands": [
+      "uv",
+      "uvx"
+    ],
+    "patterns": []
+  },
+  "filesystem": {
+    "read": [
+      "~/.cache/uv/**",
+      "~/.local/share/uv/**",
+      "~/.config/uv/**"
+    ],
+    "write": [
+      "~/.cache/uv/**",
+      "~/.local/share/uv/**"
+    ],
+    "secretRead": []
+  },
+  "network": {
+    "access": "listed",
+    "allowedDomains": [
+      "pypi.org",
+      "files.pythonhosted.org",
+      "github.com",
+      "objects.githubusercontent.com",
+      "release-assets.githubusercontent.com"
+    ],
+    "allowLocalBinding": false,
+    "allowUnixSockets": [],
+    "enableWeakerNetworkIsolation": false
+  },
+  "path": []
+}
