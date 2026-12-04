@@ -51,6 +51,14 @@ function parseModeEntry(data: unknown): ModeEntry | undefined {
   };
 }
 
+// The custom entries that start a fresh session in `mode`: one per restricted mode, without session decisions.
+export function freshModeEntries(mode: AgentMode): readonly { entryType: string; data: ModeEntry }[] {
+  return RESTRICTED_MODES.map((restricted) => ({
+    entryType: MODE_IDENTITIES[restricted].entryType,
+    data: { enabled: restricted === mode, sessionGrants: [], sessionDenials: [] },
+  }));
+}
+
 export interface ModeEntry {
   enabled: boolean;
   sessionGrants: string[];

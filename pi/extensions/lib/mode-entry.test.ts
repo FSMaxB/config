@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activeRestrictedMode, latestModeEntry } from "./mode-entry.ts";
+import { AgentMode } from "./agent-mode.ts";
+import { activeRestrictedMode, freshModeEntries, latestModeEntry } from "./mode-entry.ts";
 
 test("the current branch selects its own mode and session decisions", () => {
   // arrange
@@ -113,6 +114,21 @@ test("without an enabled entry the branch is in execution mode, recorded or not"
   assert.deepEqual(afterSwitchBack, { mode: "execution", recorded: true });
   assert.deepEqual(untouched, { mode: "execution", recorded: false });
 });
+
+for (const mode of Object.values(AgentMode)) {
+  test(`entries for a fresh ${mode} session restore ${mode}`, () => {
+    // arrange
+    const entries = freshModeEntries(mode).map(({ entryType, data }) => stateEntry({ ...data }, entryType));
+    const manager = { getEntries: () => entries, getBranch: () => entries };
+
+    // act
+    const active = activeRestrictedMode(manager);
+
+    // assert
+    assert.equal(active.mode, mode);
+    assert.equal(active.recorded, true);
+  });
+}
 
 function stateEntry(data: Record<string, unknown>, customType = "plan-mode"): { type: string; customType: string; data: Record<string, unknown> } {
   return { type: "custom", customType, data };

@@ -9,6 +9,7 @@ import {
 import type {
   ModelReference,
 } from "./lib/default-model.ts";
+import { isIdleHandoffSession } from "./lib/idle-handoff.ts";
 import { isPlanHandoffSession } from "./lib/plan-handoff.ts";
 
 // pi falls back to the first available model without a word when the default model is missing
@@ -18,8 +19,8 @@ export default function (pi: ExtensionAPI): void {
   pi.on("session_start", async (event, context) => {
     if (event.reason !== "startup" && event.reason !== "new") return;
     if (!context.hasUI) return;
-    // plan-mode sets the model the user picked for the implementation session.
-    if (isPlanHandoffSession(context.sessionManager)) return;
+    // plan-mode and idle-handoff set the model of the session they hand off to.
+    if (isPlanHandoffSession(context.sessionManager) || isIdleHandoffSession(context.sessionManager)) return;
     if (context.sessionManager.getBranch().some((entry) => entry.type === "message")) return;
     if (choosesModelOnCommandLine(process.argv)) return;
 
