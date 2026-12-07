@@ -2,7 +2,7 @@
 
 set -euxo pipefail
 
-STARSHIP_VERSION="1.27.0"
+STARSHIP_VERSION="1.28.0"
 STARSHIP_BASE_URL="https://github.com/starship/starship/releases/download/v${STARSHIP_VERSION}"
 
 ZELLIJ_VERSION="0.46.1"
