@@ -29,6 +29,7 @@ import { callPrefix, PrefixedCallText, withSandboxProfiles } from "./call-line.t
 import type { CallMode, SandboxedBashDetails } from "./call-line.ts";
 import { credentialEnvironmentVariables } from "./credentials.ts";
 import { withJjShim } from "./jj-shim.ts";
+import { withoutPythonBytecode } from "./python-bytecode.ts";
 import { NETWORK_ENTRY_TYPE, NO_PROFILE_NETWORK, destinationKey, emptyGrants, networkConfig, networkDenialNote, parseGrants, recordGrant, recordOnceGrant, releaseOnceGrants, rememberedDecision, networkSessionGrants, serializeGrants } from "./network-grants.ts";
 import type { NetworkDecision, NetworkGrants, OnceNetworkGrants } from "./network-grants.ts";
 import { activationOutcome, activationPrompt, emptyProfileState, parseProfileState, PROFILE_ENTRY_TYPE, profileSessionGrants, resolveActivationAnswer, serializeProfileState, settledResolution } from "./profile-activation.ts";
@@ -309,7 +310,7 @@ function createRuntime(pi: ExtensionAPI, platform: Platform): Runtime {
     const filesystem = filesystemConfig(await currentPolicy([...profileOnceGrants, ...onceGrants]), policyOptions(vcs, await profileSecretReads(profiles, inputs.repositoryRoot)));
     warnAboutMissingConfigIds(vcs, filesystem.denyWrite);
     const base = options.env ?? process.env;
-    const environment = withJjShim(profiles.length === 0 ? base : profileEnvironment(base, profiles, inputs));
+    const environment = withoutPythonBytecode(withJjShim(profiles.length === 0 ? base : profileEnvironment(base, profiles, inputs)));
     try {
       const wrapped = await manager().wrapWithSandbox(exportSessionScratch(command, environment), shell, { filesystem }, options.signal, { commandId, commandText: command });
       const result = await stock.exec(wrapped, cwd, { ...options, env: environment });
