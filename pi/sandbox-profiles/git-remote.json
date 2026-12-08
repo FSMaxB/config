@@ -1,0 +1,19 @@
+{
+  "triggers": {
+    "commands": [],
+    "patterns": ["\\bgit\\s+(clone|fetch|pull|push)\\b"]
+  },
+  "filesystem": {
+    "read": [],
+    "write": [],
+    "secretRead": ["~/Library/Keychains/login.keychain-db"]
+  },
+  "network": {
+    "access": "listed",
+    "allowedDomains": [],
+    "allowLocalBinding": false,
+    "allowUnixSockets": [],
+    "enableWeakerNetworkIsolation": false
+  },
+  "path": []
+}
