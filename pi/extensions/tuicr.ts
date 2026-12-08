@@ -53,25 +53,29 @@ export default function (pi: ExtensionAPI): void {
     description:
       "Open tuicr, the terminal code review TUI, in a new pane of the surrounding multiplexer " +
       "(tmux or zellij) so the user can review a diff and leave inline comments. " +
-      "Give range for a commit range or revset (git: main..HEAD; jj: zsuskuln..kxqpzmro), workingTree for " +
+      "Give range for a commit range or revset (git: main..HEAD; jj: OLDEST::NEWEST, e.g. zsuskuln::kxqpzmro), workingTree for " +
       "uncommitted changes, both to combine them, or neither to let the user pick commits. " +
       "Returns as soon as the review session is running; it does not wait for comments. " +
       "For a single commit pass just that commit as range (a bare change ID in jj, a commit hash in git); " +
       "a range of the same commit on both ends (X..X) is empty and X^..X is not valid jj. " +
+      "For several jj commits use OLDEST::NEWEST, which includes both ends; never OLDEST..NEWEST, " +
+      "because jj's A..B excludes A and the oldest commit silently drops out of the review. " +
       "In jj, name every revision by its change ID (from jj log), never @, @- or bookmarks such as main: " +
-      "they move when you run jj new, jj commit, create fixup commits or fetch, so the review would show different changes.",
+      "they move when you run jj new, jj commit, create fixup commits or fetch, so the review would show different changes. " +
+      "The session name in the result shows commit hashes as <newest>..<oldest> (the same hash twice for one commit); " +
+      "it is a label, not a range to pass back.",
     promptSnippet: "Open tuicr in a new pane for the user to review",
     promptGuidelines: [
       "After tuicr_open, call tuicr_wait to receive the user's comments; do not poll tuicr yourself through bash.",
       "Do not add your own review findings to a session the user is reviewing unless they ask. Replying to the user's comments with tuicr_comment is expected.",
-      "In a jj repository, pass tuicr_open change IDs, never @, revsets relative to it or bookmarks: one change ID (e.g. kxqpzmro) for a single commit, or a range of two change IDs (e.g. zsuskuln..kxqpzmro) for several. Never write the same commit on both ends (X..X) or use X^..X.",
+      "In a jj repository, pass tuicr_open change IDs, never @, revsets relative to it or bookmarks: one change ID (e.g. kxqpzmro) for a single commit, or OLDEST::NEWEST (e.g. zsuskuln::kxqpzmro) for several, which includes both ends. Never use OLDEST..NEWEST: jj's A..B excludes A, so the oldest commit is missing from the review. Never write the same commit on both ends (X..X) or use X^..X.",
     ],
     executionMode: "sequential",
     parameters: Type.Object({
       range: Type.Optional(
         Type.String({
           description:
-            "Commit range or revset passed to tuicr -r, e.g. main..HEAD or, for jj, zsuskuln..kxqpzmro (change IDs only, no @ or bookmarks). A single commit is just that commit (jj: kxqpzmro, git: its hash), not X..X",
+            "Commit range or revset passed to tuicr -r, e.g. main..HEAD or, for jj, OLDEST::NEWEST such as zsuskuln::kxqpzmro (change IDs only, no @ or bookmarks; A..B would exclude A). A single commit is just that commit (jj: kxqpzmro, git: its hash), not X..X",
         }),
       ),
       workingTree: Type.Optional(
