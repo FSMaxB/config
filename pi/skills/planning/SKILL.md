@@ -1,6 +1,6 @@
 ---
 name: planning
-description: Use in plan mode or whenever the user explicitly asks for a plan. Not for review or analysis requests, and not when asked to implement an existing plan.
+description: Use in plan mode, whenever the user explicitly asks for a plan, and when the user asks to pause, park, continue or resume a plan. Not for review or analysis requests, and not when asked to implement an existing plan.
 ---
 
 # Planning
@@ -13,3 +13,4 @@ description: Use in plan mode or whenever the user explicitly asks for a plan. N
   - Do not defer decisions to the implementer, if multiple approaches exist, discuss them with the user first and then include the chosen approach.
 - Include your own model ID and thinking level at the beginning of the plan. Read both with `echo $PI_MODEL $PI_REASONING_LEVEL` right before writing the header; never infer them from subagent calls or earlier messages. Outside Pi, write `unknown` for anything you can't read. (When modifying a plan made by another model, add yourself to a growing list).
 - When done with planning, launch a crit review of the plan. Wait until the user finishes the review and address all unresolved comments before submitting the plan for implementation. If crit is unavailable, say so and ask the user how to approve the plan instead of skipping the review.
+- Before pausing or continuing a plan, read `references/pause-and-continue.md`.

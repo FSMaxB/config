@@ -1,6 +1,6 @@
 ## Planning
 
-- In plan mode or when I explicitly ask for a plan, read the `planning` skill first and follow it. Review and analysis requests are not plans. When explicitly asked to implement a plan, skip it.
+- In plan mode, when I explicitly ask for a plan, or when I ask to pause or continue a plan, read the `planning` skill first and follow it. Review and analysis requests are not plans. When explicitly asked to implement a plan, skip it.
 
 ## Exploration
 
