@@ -17,7 +17,6 @@
   "mini.align": { "branch": "main", "commit": "7b52efc663139c498e5aa7de1dd54cdafa6a5ee0" },
   "mini.surround": { "branch": "main", "commit": "c17f9e2b2d685376b8ae7bb2cd8bb51dc7cd6d98" },
   "mini.trailspace": { "branch": "main", "commit": "2b58478e717a8ea016d42f611cf7fbcf7b7c0037" },
-  "minuet-ai.nvim": { "branch": "main", "commit": "50bf63b031c0391e926fdf0b3d044d37846e6e34" },
   "neo-tree.nvim": { "branch": "v3.x", "commit": "1a14083046d96e88e361d1da00761c40d45012f3" },
   "neominimap.nvim": { "branch": "main", "commit": "0676085d898019f06044923934e38663f5efa290" },
   "nui.nvim": { "branch": "main", "commit": "10fc361835c856ba4233ef5ea135b919bf3dce97" },
