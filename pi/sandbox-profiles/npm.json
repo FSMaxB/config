@@ -1,0 +1,19 @@
+{
+  "triggers": {
+    "commands": ["npm", "npx"],
+    "patterns": []
+  },
+  "filesystem": {
+    "read": ["~/.npm/**"],
+    "write": ["~/.npm/**"],
+    "secretRead": []
+  },
+  "network": {
+    "access": "listed",
+    "allowedDomains": [],
+    "allowLocalBinding": false,
+    "allowUnixSockets": [],
+    "enableWeakerNetworkIsolation": false
+  },
+  "path": []
+}
