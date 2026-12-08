@@ -130,6 +130,8 @@ elif command_exists vim; then
    export VISUAL=vim
    export EDITOR=vim
 fi
+# zsh starts in its vi keymap whenever $VISUAL or $EDITOR contains "vi" (nvim and vim do).
+[ -n "$ZSH_VERSION" ] && bindkey -e
 if command_exists less; then
    export PAGER=less
 fi
