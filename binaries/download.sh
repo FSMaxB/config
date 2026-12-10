@@ -26,6 +26,9 @@ CRIT_BASE_URL="https://github.com/tomasz-tomczyk/crit/releases/download/v${CRIT_
 FZF_VERSION="0.75.0"
 FZF_BASE_URL="https://github.com/junegunn/fzf/releases/download/v${FZF_VERSION}"
 
+ATUIN_VERSION="18.27.0"
+ATUIN_BASE_URL="https://github.com/atuinsh/atuin/releases/download/v${ATUIN_VERSION}"
+
 # Every tool spells the same platform differently, and bat, jj and tuicr publish no
 # checksum assets at all, so each platform keeps its identifier spellings and its pinned
 # digests together.
@@ -79,6 +82,7 @@ function download_platform() {
 	download_crit "${CRIT_NAME}" "${OUTDIR}"
 	download_fzf "${FZF_NAME}" "${OUTDIR}"
 	download_tuicr "${TRIPLE}" "${OUTDIR}" "${TUICR_SHA256}"
+	download_atuin "${TRIPLE}" "${OUTDIR}"
 }
 
 # macOS reports arm64 where Linux reports aarch64. The directory layout follows `uname` on
@@ -195,6 +199,18 @@ function download_tuicr() {
 	curl -fL --output "${TARBALL}" "${TUICR_BASE_URL}/${TARBALL}"
 	verify "${TARBALL}" "${SHA256}"
 	tar --directory "${OUTDIR}" -xf "${TARBALL}" tuicr
+}
+
+# atuin publishes a .sha256 file per tarball, like starship. The tarball nests
+# everything in a directory, so extract just the binary.
+function download_atuin() {
+	local PLATFORM="$1"
+	local OUTDIR="$2"
+	local NAME="atuin-${PLATFORM}"
+	curl -fL --output "${NAME}.tar.gz" "${ATUIN_BASE_URL}/${NAME}.tar.gz"
+	curl -fL --output "${NAME}.tar.gz.sha256" "${ATUIN_BASE_URL}/${NAME}.tar.gz.sha256"
+	verify "${NAME}.tar.gz" "$(cut -d' ' -f1 "${NAME}.tar.gz.sha256")"
+	tar --directory "${OUTDIR}" --strip-components 1 -xf "${NAME}.tar.gz" "${NAME}/atuin"
 }
 
 # Verify a downloaded file against its expected sha256 digest before we trust
