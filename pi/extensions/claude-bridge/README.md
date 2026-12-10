@@ -26,6 +26,7 @@ Differences from upstream:
 - Claude Code always runs from the binary bundled with the Claude Agent SDK unless `pathToClaudeCodeExecutable` names another one. Upstream prefers a `claude` found on `PATH`, which can be older than the SDK and not know newer models: Claude Code 2.1.319 gives an unknown Fable 5.2 a 200k window instead of 1M, so long sessions fail with "Prompt is too long".
 - The TypeScript follows this repo's code style (the `code-style` skill) and typechecks in strict mode: full words instead of `ctx`, `msg`, `idx` and similar abbreviations (`ctx()` is `currentQueryContext()`), no `any` or non-null assertions, the Agent SDK's and pi-ai's types for messages, stream events and tool arguments, checking parsers for config files and session records, `undefined` instead of `null` for absent values, readonly parameters, interfaces for object shapes, explicit return types and named constants. The only casts left are commented: process-global stores, untyped `require()` results and the MCP `Server` class the Agent SDK bundles separately.
 - The `AssistantMessageEventStream` constructor fallback for pi-ai before 0.66 is gone; the factory exists in every Pi this fork supports (0.86 and later).
+- Pi's `mcp_servers` and `codemode` system prompt sections are appended after the other forwarded context (`src/prompt-sections.ts`). Since Pi 1.9.0 the `codemode` tool description no longer lists the tools and MCP namespaces scripts can call; only these sections do, so without them Claude does not know that an MCP server such as `linear` exists. Upstream forwards only AGENTS and skills.
 
 ## Install
 
@@ -68,7 +69,7 @@ Write nested JSON to `<piUserDirectory>/claude-bridge.json` (normally `~/.pi/age
 }
 ```
 
-All fields are optional. `enabled: false` hides the provider after a Pi restart. `appendSystemPrompt` defaults to true and forwards AGENTS and skills; `includeAppendSystemPromptMd` opts into forwarding global and project `.pi/APPEND_SYSTEM.md` with XML escaping. `forceEffort` and `modelEffortOverrides` accept `low`, `medium`, `high`, `xhigh` or `max`; override keys may be bare model ids, `pi-claude/<id>` or `*`, and a per-model entry wins. The executable override is optional; without it the SDK's bundled binary runs.
+All fields are optional. `enabled: false` hides the provider after a Pi restart. `appendSystemPrompt` defaults to true and forwards AGENTS, skills and Pi's `mcp_servers` and `codemode` sections; `includeAppendSystemPromptMd` opts into forwarding global and project `.pi/APPEND_SYSTEM.md` with XML escaping. `forceEffort` and `modelEffortOverrides` accept `low`, `medium`, `high`, `xhigh` or `max`; override keys may be bare model ids, `pi-claude/<id>` or `*`, and a per-model entry wins. The executable override is optional; without it the SDK's bundled binary runs.
 
 When `appendSystemPrompt` is true, the SDK reads no filesystem setting sources even if `settingSources` is configured. When false, it uses the configured list or defaults to `["user", "project"]`. MCP discovery remains blocked by mandatory strict MCP configuration; only the Pi bridge server can be registered. Filesystem settings may still affect other Claude Code settings, including environment values, so select `project` or `local` only for trusted directories.
 
