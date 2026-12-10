@@ -10,8 +10,8 @@ export default function (pi: ExtensionAPI): void {
       vcs.kind === "none"
         ? `There is no jj or git repository at or above ${vcs.root}.`
         : `The current directory is inside a ${vcs.kind}${vcs.kind === "jj" && vcs.colocated ? " (colocated jj/git)" : ""} repository rooted at ${vcs.root}.`;
-    return {
-      systemPrompt: `${event.systemPrompt}\n\n# Version control\n\n${line}`,
-    };
+    // A section instead of a returned `systemPrompt`: an override freezes the rendered prompt, so sections that
+    // pi adds after this handler (`codemode`, `mcp_servers`) would never reach the request.
+    event.systemPromptOptions.sections.version_control = line;
   });
 }

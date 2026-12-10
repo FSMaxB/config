@@ -124,9 +124,9 @@ export default function (pi: ExtensionAPI): void {
     });
     if (!guidance) return;
 
-    return {
-      systemPrompt: `${event.systemPrompt}\n\n## Subagent Model Guidance\n\n${guidance}`,
-    };
+    // A section instead of a returned `systemPrompt`: an override freezes the rendered prompt, so sections that
+    // pi adds after this handler (`codemode`, `mcp_servers`) would never reach the request.
+    event.systemPromptOptions.sections.subagent_model_guidance = guidance;
   });
 
   pi.on("session_start", (_event, context) => {
@@ -1282,9 +1282,9 @@ function registerChildRestrictions(pi: ExtensionAPI): void {
 
   // The child gets no agent-mode message, so tell it what the read-only repository means for jj.
   if (!allowedTools.has("bash")) return;
-  pi.on("before_agent_start", async (event) => ({
-    systemPrompt: `${event.systemPrompt}\n\n# Restrictions\n\nThe dispatching session is in ${modeName}. ${READ_ONLY_JJ_NOTE}`,
-  }));
+  pi.on("before_agent_start", (event) => {
+    event.systemPromptOptions.sections.restrictions = `The dispatching session is in ${modeName}. ${READ_ONLY_JJ_NOTE}`;
+  });
 }
 
 async function persistedModeDecisions(mode: RestrictedMode): Promise<PersistedModeDecisions> {
