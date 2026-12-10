@@ -133,3 +133,12 @@ fi
 if command_exists less; then
    export PAGER=less
 fi
+
+# Shell history search; Ctrl-R only, the up arrow keeps the shell's own history
+if command_exists atuin; then
+   if [ -n "$ZSH_VERSION" ]; then
+      eval "$(atuin init zsh --disable-up-arrow)"
+   elif [ -n "$BASH_VERSION" ]; then
+      eval "$(atuin init bash --disable-up-arrow)"
+   fi
+fi
