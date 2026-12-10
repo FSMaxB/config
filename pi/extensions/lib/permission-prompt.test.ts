@@ -3,6 +3,21 @@ import { test } from "node:test";
 import { addToProfileLabel, ALLOW_NARROWER, ALLOW_ONCE, ALLOW_SESSION, DENY_ALWAYS, DENY_ONCE, DENY_SESSION, DENY_WITH_REASON, profileDestinations } from "./permission-choices.ts";
 import { ALL_DURATIONS, askPermission, Duration, userReason } from "./permission-prompt.ts";
 import type { PermissionRequest, PermissionUI } from "./permission-prompt.ts";
+import { UNATTENDED_DENIAL_NOTE } from "./unattended-state.ts";
+
+test("an unattended prompt denies once with the unattended note and shows nothing", async () => {
+  // arrange
+  const ui = scriptedUI([]);
+  const expected = { decision: "deny", duration: Duration.Once, note: UNATTENDED_DENIAL_NOTE };
+
+  // act
+  const answer = await askPermission(ui, request(), "unattended");
+
+  // assert
+  assert.deepEqual(answer, expected);
+  assert.deepEqual(ui.selects, []);
+  assert.deepEqual(ui.inputs, []);
+});
 
 test("a plain option answers after one select and no input", async () => {
   // arrange

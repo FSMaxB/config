@@ -62,6 +62,19 @@ Sandbox profiles (`sandbox/src/profile-*.ts`, `profiles.ts`, `recorder.ts`, `rec
 
 `pi/extensions/pause/` adds `/pause`, a toggle that stops the agent at the next turn boundary that has tool results: its `turn_end` handler awaits until `/pause` runs again, a user message is queued (polled through `hasPendingMessages()`, since pi has no event for it and `input` fires before the message is queued), the run is aborted or the session shuts down. Pi stays busy while paused, so a typed message is queued as steering and goes out with the next request. A pause requested near the end of a run is dropped on `agent_settled`. The state machine lives in `gate.ts`.
 
+`pi/extensions/unattended/` adds unattended mode: nothing waits for the user until it is switched off by hand.
+
+- **Switching:** `/unattended [on|off]`, the `--unattended` flag (wins over the branch's recorded state), and a footer status that toggles on click. The status reads `● unattended` while on and a dim `○ attended` while off.
+- **Shared state:** the attendance is process-global in `lib/unattended-state.ts`.
+- **Permission prompts:** while unattended, `askPermission` (`lib/permission-prompt.ts`) denies every prompt once with a note naming unattended mode and records nothing. This covers every permission prompt without touching the call sites: path rules, plan/explore tool gate, unsandboxed bash, network hosts, sandbox profiles and cross-provider subagents. A new prompt that bypasses `askPermission` has to check `currentAttendance()` itself.
+- **Tools that wait for the user** are blocked in its `tool_call` handler with a reason the model can act on (`gate.ts`): `question`, `submit_plan`, `crit_review`, `tuicr_open`, `tuicr_wait`, and `web_search` with `workflow: "summary-review"`.
+- **What the model is told:** hidden custom messages (`notices.ts`).
+  - The full rules the first time unattended mode is on in the visible context, and again after compaction dropped them.
+  - A short "on again" notice later, and an "off" notice.
+  - They are sent on toggle, `session_start`, `session_tree`, `session_compact` and `before_agent_start`, but never into an empty session.
+- **Persistence:** the state is an `unattended-mode` session entry, restored per branch.
+- **Limitation:** toggling twice while the agent streams can leave the wrong notice until the next prompt, because pi holds custom messages until the turn's tool results are in.
+
 `pi/extensions/token-rate/` shows generation speed as a footer status: the active model's latest tokens/s, time to first token and token-weighted average over the current branch. The rate is `usage.output` divided by the time from the first streamed `*_delta` to `message_end`; TTFT runs from the message's request `timestamp` to that first delta. Aborted, errored and non-streamed responses record nothing, and generations under 250 ms get no rate. Each measured response is persisted as a `token-rate` custom entry (no renderer, so it never shows in the transcript and is never sent to the LLM), which the footer rebuilds its history from on resume, fork and `/tree`; the entry is returned from `turn_end` because `message_end` fires before pi persists the assistant message. The pure parts live in `timing.ts`.
 
 `pi/extensions/session-id.ts` shows the full session ID as a dim footer status, set on `session_start` (so `/new`, resume and fork update it) and skipped without a UI.
@@ -109,7 +122,7 @@ Known gap: the `shellcheck` paths cover `.sh` files plus the extensionless shell
 - **shellcheck**: lints shell scripts. `.github/scripts/shellcheck.sh` auto-discovers every tracked file with a shell shebang or `.sh` suffix and runs the same way locally.
 - **actionlint**: lints the workflow files.
 - **stylua**: checks formatting of `nvim/`.
-- **node**: `npm ci` + `npm test` + `npm run typecheck` in every `pi/extensions/*/` directory that has a `package.json` (discovered automatically, so new packages need no workflow change but must define both scripts), plus `node --test pi/extensions/*/*.test.ts` for the package-less directories (`lib`, `subagent`, `cache-debug`, `foreign-thinking`, `sidebar`, `pause`, `footer-pickers`, `token-rate`; the `lib` tests need `fd` on `PATH`). Matrixed on the `engines` floor (22.19.0) and `latest`.
+- **node**: `npm ci` + `npm test` + `npm run typecheck` in every `pi/extensions/*/` directory that has a `package.json` (discovered automatically, so new packages need no workflow change but must define both scripts), plus `node --test pi/extensions/*/*.test.ts` for the package-less directories (`lib`, `subagent`, `cache-debug`, `foreign-thinking`, `sidebar`, `pause`, `footer-pickers`, `token-rate`, `unattended`; the `lib` tests need `fd` on `PATH`). Matrixed on the `engines` floor (22.19.0) and `latest`.
 - **lint**: `npm ci` in `pi/lint` and in every extension package, then `npm run typecheck`, `npm test` and `npm run lint` in `pi/lint` on node 22.19.0.
 - **nvim**: installs plugins from `nvim/lazy-lock.json` via `Lazy! restore`, then runs `.github/scripts/nvim-check.lua` headless, which force-loads every plugin and fails on any config error. Matrixed on `v0.12.0` (the floor, since `nvim-treesitter` on `main` requires it) and `stable`. `nvim-check.lua` runs the same way locally: `nvim --headless --cmd "luafile .github/scripts/nvim-check.lua"`.
 - **vim**: installs plugins with vim-plug and checks for startup errors. vim-plug has no lockfile, so this always tests upstream HEAD — the weekly run is what surfaces breakage here.

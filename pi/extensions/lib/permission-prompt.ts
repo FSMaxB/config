@@ -1,5 +1,8 @@
 import { ALLOW_ALWAYS, ALLOW_NARROWER, ALLOW_ONCE, ALLOW_SESSION, DENY_ALWAYS, DENY_ONCE, DENY_SESSION, DENY_WITH_REASON } from "./permission-choices.ts";
 
+import { currentAttendance, UNATTENDED_DENIAL_NOTE } from "./unattended-state.ts";
+import type { Attendance } from "./unattended-state.ts";
+
 export const Duration = { Once: "once", Session: "session", Always: "always" } as const;
 export type LastingDuration = Exclude<Duration, typeof Duration.Once>;
 export const ALL_DURATIONS: readonly Duration[] = [Duration.Once, Duration.Session, Duration.Always];
@@ -7,7 +10,14 @@ export const LASTING_DURATIONS: readonly Duration[] = [Duration.Session, Duratio
 
 // Dismissing the main prompt denies once, so a queue of prompts does not ask again after Esc.
 // Backing out of a follow-up (Esc, or an empty reason) returns to the main prompt instead.
-export async function askPermission<Scope, Destination = never>(ui: PermissionUI, request: PermissionRequest<Scope, Destination>): Promise<PermissionAnswer<Scope, Destination>> {
+// While unattended mode is on nobody is asked: every prompt is denied once, and the note tells
+// the model why. Nothing is recorded, so the user's own rules stay as they were.
+export async function askPermission<Scope, Destination = never>(
+  ui: PermissionUI,
+  request: PermissionRequest<Scope, Destination>,
+  attendance: Attendance = currentAttendance(),
+): Promise<PermissionAnswer<Scope, Destination>> {
+  if (attendance === "unattended") return { decision: "deny", duration: Duration.Once, note: UNATTENDED_DENIAL_NOTE };
   const options = menuOptions(request);
   let answer = await askOnce(ui, request, options);
   while (answer === undefined) answer = await askOnce(ui, request, options);
