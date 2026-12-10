@@ -12,6 +12,7 @@ import { PROVIDER_ID } from "./convert.js";
 import { makeCliDebugOptions } from "./debug.js";
 import { fallbackModelForPrimaryModel } from "./models.js";
 import { buildPromptContextAppend } from "./prompt-context.js";
+import { extractForwardedSections } from "./prompt-sections.js";
 import { extractSkillsBlock, MCP_SERVER_NAME } from "./skills.js";
 import { nonEmpty } from "../../lib/untyped.ts";
 
@@ -29,7 +30,11 @@ export function buildClaudeQueryOptions(input: BuildClaudeQueryOptionsInput): Bu
 	const agentsAppend = appendSystemPrompt ? extractAgentsAppend() : undefined;
 	const skillsAppend = appendSystemPrompt ? extractSkillsBlock(systemPrompt) : undefined;
 	const promptContextAppend = buildPromptContextAppend(cwd, bridgeConfig.promptContext ?? {});
-	const appendParts = [agentsAppend, skillsAppend, promptContextAppend.text].filter((part): part is string => Boolean(part));
+	const forwardedSectionsAppend = appendSystemPrompt ? extractForwardedSections(systemPrompt) : undefined;
+	// Last, because these sections change during a session (an MCP server connects, a tool registers late) while the
+	// other parts do not.
+	const appendParts = [agentsAppend, skillsAppend, promptContextAppend.text, forwardedSectionsAppend]
+		.filter((part): part is string => Boolean(part));
 	const systemPromptAppend = appendParts.length > 0 ? appendParts.join("\n\n") : undefined;
 
 	// The default prompt mode avoids filesystem settings. When users opt into
@@ -98,6 +103,9 @@ export function buildClaudeQueryOptions(input: BuildClaudeQueryOptionsInput): Bu
 		systemPromptMode,
 		appendSystemPrompt,
 		promptContextLabels: promptContextAppend.labels,
+		systemPromptCharacters: systemPrompt?.length ?? 0,
+		appendCharacters: systemPromptAppend?.length ?? 0,
+		forwardedSectionsCharacters: forwardedSectionsAppend?.length ?? 0,
 		...(effort ? { effort } : {}),
 		...(fallbackModel ? { fallbackModel } : {}),
 	};
@@ -148,6 +156,9 @@ export interface BuiltClaudeQueryOptions {
 	systemPromptMode: SystemPromptMode;
 	appendSystemPrompt: boolean;
 	promptContextLabels: string[];
+	systemPromptCharacters: number;
+	appendCharacters: number;
+	forwardedSectionsCharacters: number;
 	effort?: EffortLevel;
 	fallbackModel?: string;
 }

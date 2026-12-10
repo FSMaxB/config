@@ -545,6 +545,7 @@ function streamClaudeAgentSdkInLane(model: Model<Api>, context: TranscriptContex
 		`model=${model.id} msgs=${conversation.length} tools=${mcpTools.length}`,
 		`resume=${shortIdOrNone(resumeSessionId)} fork=${shortIdOrNone(forkAt)} effort=${built.effort ?? "default"}`,
 		`fallback=${built.fallbackModel ?? "none"}`,
+		`piPromptChars=${built.systemPromptCharacters} appendChars=${built.appendCharacters} forwardedSectionChars=${built.forwardedSectionsCharacters}`,
 		`sysPrompt=${built.systemPromptMode} appendSys=${built.appendSystemPrompt} promptCtx=${built.promptContextLabels.join(",") || "none"} strictMcp=true fastMode=${providerSettings.fastMode === true}`,
 		`claudeExec=${claudeExecutablePreflight ? `${claudeExecutablePreflight.fileType}:${claudeExecutablePreflight.path}` : "sdk-default"}`,
 		`prompt=${promptText.slice(0, PROMPT_LOG_PREVIEW_CHARACTERS)}${promptBlocks ? " [+images]" : ""}`);

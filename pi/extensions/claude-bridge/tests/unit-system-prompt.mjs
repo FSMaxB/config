@@ -40,6 +40,18 @@ describe("system prompt mode", () => {
 		assert.match(built.queryOptions.systemPrompt.append, /<available_skills>/);
 	});
 
+	it("appends pi's codemode section after the skills block when tools are offered", () => {
+		// arrange
+		const codemodeSection = "<codemode>\nNamespaces of tools scripts can call:\n- linear\n</codemode>";
+		const input = { tools: [readTool], systemPrompt: `Pi prompt\n\n${skillsBlock}\n\n${codemodeSection}` };
+		// act
+		const built = build(input);
+		// assert
+		const append = built.queryOptions.systemPrompt.append;
+		assert.ok(append.endsWith(codemodeSection));
+		assert.ok(append.indexOf("<available_skills>") < append.indexOf("<codemode>"));
+	});
+
 	it("falls back to the Claude Code preset when a tool-less request has no system prompt", () => {
 		// arrange
 		const input = { tools: [], systemPrompt: "" };
