@@ -3,8 +3,9 @@
 
 /**
  * Sections that tell the model what codemode scripts can reach, which the codemode tool description does not list:
- * `mcp_servers` (pi's `MCP_SERVERS_SECTION`) names the MCP servers that have not connected yet, `codemode` (pi's
- * `CODEMODE_TOOL_NAME`) the tools and namespaces scripts can call. pi's package entry point exports neither name.
+ * `codemode` (pi's `CODEMODE_TOOL_NAME`) the tools and namespaces scripts can call, including MCP servers that are
+ * still connecting, `mcp_servers` (pi's `MCP_SERVERS_SECTION`) the MCP servers codemode cannot list because they
+ * failed or need a sign-in. pi's package entry point exports neither name.
  */
 const FORWARDED_SECTION_NAMES = ["mcp_servers", "codemode"] as const;
 
