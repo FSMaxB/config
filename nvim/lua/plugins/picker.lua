@@ -18,6 +18,8 @@ return {
 			quickfile = { enabled = true },
 			dashboard = { enabled = true },
 			notifier = { enabled = true }, -- also renders LSP progress (see autocmds.lua)
+			-- inline mermaid/images in markdown; conversion errors are surfaced because snacks hides them by default.
+			image = { enabled = true, convert = { notify = true } },
 		},
 		keys = {
 			{
