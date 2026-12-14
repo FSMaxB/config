@@ -1,6 +1,9 @@
 {
   "triggers": {
-    "commands": ["go", "gofmt"],
+    "commands": [
+      "go",
+      "gofmt"
+    ],
     "patterns": []
   },
   "filesystem": {
@@ -18,7 +21,11 @@
   },
   "network": {
     "access": "listed",
-    "allowedDomains": ["proxy.golang.org", "sum.golang.org"],
+    "allowedDomains": [
+      "proxy.golang.org",
+      "sum.golang.org",
+      "oauth2.googleapis.com"
+    ],
     "allowLocalBinding": false,
     "allowUnixSockets": [],
     "enableWeakerNetworkIsolation": true
