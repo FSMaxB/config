@@ -24,7 +24,7 @@ jobs:
         node-version: ["22.19.0", "latest"]
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
@@ -68,7 +68,7 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: "22.19.0"
           cache: npm
@@ -103,7 +103,7 @@ jobs:
         os: [ubuntu-26.04, macos-26]
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: "22.19.0"
       - name: Linux dependencies
