@@ -17,16 +17,16 @@ JJ_BASE_URL="https://github.com/jj-vcs/jj/releases/download/v${JJ_VERSION}"
 JQ_VERSION="1.8.2"
 JQ_BASE_URL="https://github.com/jqlang/jq/releases/download/jq-${JQ_VERSION}"
 
-TUICR_VERSION="0.30.0"
+TUICR_VERSION="0.31.0"
 TUICR_BASE_URL="https://github.com/agavra/tuicr/releases/download/v${TUICR_VERSION}"
 
-CRIT_VERSION="0.24.0"
+CRIT_VERSION="0.25.1"
 CRIT_BASE_URL="https://github.com/tomasz-tomczyk/crit/releases/download/v${CRIT_VERSION}"
 
 FZF_VERSION="0.75.0"
 FZF_BASE_URL="https://github.com/junegunn/fzf/releases/download/v${FZF_VERSION}"
 
-ATUIN_VERSION="18.27.0"
+ATUIN_VERSION="18.28.0"
 ATUIN_BASE_URL="https://github.com/atuinsh/atuin/releases/download/v${ATUIN_VERSION}"
 
 # Every tool spells the same platform differently, and bat, jj and tuicr publish no
@@ -43,7 +43,7 @@ function download_platform() {
 			FZF_NAME="linux_arm64"
 			BAT_SHA256="4a071fc6bcf3cd6eca70981b172cf0f0e25ba8caa286daddaf4303576172f9bd"
 			JJ_SHA256="70e76772b37f5ef6bab8f896958b9bff9c9ace880b7219f7ca22a31887603dd9"
-			TUICR_SHA256="01ad73bfbfe957709c4e8d834d988f903159b94e0597cd14758110a0e3e89127"
+			TUICR_SHA256="acafb49843dfe86bb7327a5e3d086bc4b2a70ee2dbd6eab08ebd3a159247bb5a"
 			;;
 		Linux/x86_64)
 			TRIPLE="x86_64-unknown-linux-musl"
@@ -52,7 +52,7 @@ function download_platform() {
 			FZF_NAME="linux_amd64"
 			BAT_SHA256="350b244087c555d316f82c3c2ee45e3273b4dac2530890be892452eb8aa3d22c"
 			JJ_SHA256="8b9f6a597d9c06a6e12cc4462438ce0b19c8bf493344423f8d66a099601ffd2e"
-			TUICR_SHA256="bbd7a358c8450613177359bfbcc4bdbba68c98835311c5e424053a005610c9d2"
+			TUICR_SHA256="8171308b47244e8a072c13922bb62c57bf9ea46149d14f11278021e923da96ae"
 			;;
 		Darwin/arm64)
 			TRIPLE="aarch64-apple-darwin"
@@ -61,7 +61,7 @@ function download_platform() {
 			FZF_NAME="darwin_arm64"
 			BAT_SHA256="3bd50d70e1a2c52c57b4ffaaee3113595ec970604bf1b4e2e0992e3e1752c23b"
 			JJ_SHA256="b07c08bb399066b4997322f368a2b55c0cac904e20027a2cd8ba0dbbcca65ede"
-			TUICR_SHA256="082eb71cb9d6513f47d9571975f31a84318bc08893a306d110112ee6edabd276"
+			TUICR_SHA256="2957303a5d2101c93be6cfbf408e3783271820dfa671da746eaa67f6900ce53f"
 			;;
 		*)
 			echo "unsupported platform ${PLATFORM}" >&2
