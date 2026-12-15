@@ -1,0 +1,458 @@
+#!/bin/sh
+# Runs a long command with its output in a log file, detached from the calling
+# shell or in the foreground, and waits for signals in that log.
+# Run `longrun help` for the commands.
+set -eu
+
+# Stays below the 5-minute lifetime of an LLM prompt cache, so an agent that
+# waits in a loop keeps its cache warm.
+DEFAULT_WAIT_SECONDS=240
+POLL_SECONDS=1
+# Time a job gets to exit after SIGTERM before it is killed.
+STOP_GRACE_SECONDS=10
+# The supervisor notices a stop request within one poll and kills after the
+# grace period; the rest is slack for a loaded machine.
+STOP_CONFIRMATION_SECONDS=$((STOP_GRACE_SECONDS + 5))
+# Time the detached supervisor gets to report its pid.
+START_GRACE_SECONDS=5
+REPORTED_LOG_LINES=20
+# Keeps a log line without newlines (minified output, progress bars) from
+# flooding the reader.
+REPORTED_LINE_WIDTH=400
+
+# What a shell reports for a child that died from SIGKILL (128 + 9).
+KILLED_EXIT_CODE=137
+# EX_USAGE from sysexits.h, so that usage errors differ from the wait results.
+USAGE_ERROR=64
+WAIT_FAILED=1
+WAIT_STILL_RUNNING=2
+WAIT_IDLE=3
+
+main() {
+    [ $# -gt 0 ] || usage_error
+    subcommand=$1
+    shift
+    case $subcommand in
+        start) start "$@" ;;
+        run) run "$@" ;;
+        wait) wait_for_signal "$@" ;;
+        status) status "$@" ;;
+        stop) stop "$@" ;;
+        # Internal: the detached half of start.
+        supervise) supervise "$@" ;;
+        help | -h | --help) usage ;;
+        *) usage_error ;;
+    esac
+}
+
+usage() {
+    cat << EOF
+Usage:
+  longrun start <name> -- <command> [argument...]
+      Run the command detached: it survives the calling shell, a timeout and
+      Ctrl-C. Returns at once.
+  longrun run <name> -- <command> [argument...]
+      Run the command in the foreground and report its exit code and the end
+      of its log.
+  longrun wait <name> [--for <regex>] [--fail <regex>] [--check <command>]
+                      [--idle <seconds>] [--timeout <seconds>] [--since <bytes>]
+      Return within about a second of the first of:
+        a log line matching --for (exit 0) or --fail (exit $WAIT_FAILED),
+        the --check command succeeding (exit 0),
+        the job exiting (exit 0 for a clean exit with no --for or --check,
+        else $WAIT_FAILED),
+        no new output for --idle seconds (exit $WAIT_IDLE),
+        --timeout seconds passing, default $DEFAULT_WAIT_SECONDS (exit $WAIT_STILL_RUNNING).
+      The regexes are extended and case-sensitive. --since skips that many
+      bytes of the log.
+  longrun status [<name>]
+      Describe one run, or list all runs.
+  longrun stop <name>
+      Send SIGTERM to the job's process group, and SIGKILL after
+      $STOP_GRACE_SECONDS seconds.
+
+A command with shell syntax goes through sh: longrun run build -- sh -c 'a && b'
+Runs live in \$LONGRUN_DIR, by default \$TMPDIR/runs: <name>/log holds the
+output of the latest run and <name>/log.1 that of the run before.
+EOF
+}
+
+usage_error() {
+    usage >&2
+    exit "$USAGE_ERROR"
+}
+
+start() {
+    require_job_arguments "$@"
+    directory=$(run_directory "$1")
+    shift 2
+    prepare_run "$directory" "$@"
+    exec_in_new_session "$0" supervise "$directory" "$@" >> "$directory/log" 2>&1 < /dev/null &
+    await_supervisor "$directory"
+    echo "started $(basename "$directory") (pid $(cat "$directory/pid"))"
+    echo "watch: tail -f $directory/log"
+}
+
+run() {
+    require_job_arguments "$@"
+    directory=$(run_directory "$1")
+    shift 2
+    prepare_run "$directory" "$@"
+    echo "watch: tail -f $directory/log"
+    exit_code=0
+    supervise "$directory" "$@" || exit_code=$?
+    report "$directory"
+    exit "$exit_code"
+}
+
+require_job_arguments() {
+    [ $# -ge 3 ] || usage_error
+    [ "$2" = -- ] || usage_error
+    require_valid_name "$1"
+}
+
+prepare_run() {
+    directory=$1
+    shift
+    if [ "$(run_state "$directory")" = running ]; then
+        fail "$(basename "$directory") is still running: use it as it is, or stop it first"
+    fi
+    mkdir -p "$directory"
+    [ ! -f "$directory/log" ] || mv "$directory/log" "$directory/log.1"
+    rm -f "$directory/exit" "$directory/pid" "$directory/stop"
+    : > "$directory/log"
+    printf '%s\n' "$*" > "$directory/command"
+    date +%s > "$directory/started"
+}
+
+# Replaces the current shell with the command, run in its own session, so that
+# signals to the caller's process group (a tool timeout, Ctrl-C) miss it.
+exec_in_new_session() {
+    if command -v setsid > /dev/null 2>&1; then
+        exec setsid "$@"
+    fi
+    # macOS has no setsid command.
+    exec perl -MPOSIX -e 'setsid() != -1 or die "setsid: $!"; exec @ARGV or die "exec: $!"' -- "$@"
+}
+
+await_supervisor() {
+    waited=0
+    until [ -f "$1/pid" ]; do
+        [ "$waited" -lt "$START_GRACE_SECONDS" ] || fail "the supervisor did not start, see $1/log"
+        sleep "$POLL_SECONDS"
+        waited=$((waited + POLL_SECONDS))
+    done
+}
+
+# Runs the job in the foreground of this process and records its exit code.
+# Returns that exit code.
+supervise() {
+    directory=$1
+    shift
+    echo $$ > "$directory/pid"
+    trap '' HUP
+    # A stop request signals the whole process group. The supervisor has to
+    # outlive that to record the exit code.
+    trap : TERM INT
+    watch_for_stop_request "$directory" &
+    watcher=$!
+    exit_code=0
+    "$@" >> "$directory/log" 2>&1 < /dev/null || exit_code=$?
+    kill "$watcher" 2> /dev/null || true
+    record_exit "$directory" "$exit_code"
+    return "$exit_code"
+}
+
+# A sandbox can forbid signals between two shells, so `longrun stop` only
+# leaves a request, and this watcher, a member of the job's process group,
+# sends the signals.
+watch_for_stop_request() {
+    until [ -e "$1/stop" ]; do
+        sleep "$POLL_SECONDS"
+    done
+    trap '' TERM
+    kill -TERM 0
+    waited=0
+    until [ -f "$1/exit" ]; do
+        if [ "$waited" -ge "$STOP_GRACE_SECONDS" ]; then
+            record_exit "$1" "$KILLED_EXIT_CODE"
+            kill -KILL 0
+        fi
+        sleep "$POLL_SECONDS"
+        waited=$((waited + POLL_SECONDS))
+    done
+}
+
+# Written through a rename, so that a reader never sees half a record.
+record_exit() {
+    printf '%s %s\n' "$2" "$(date +%s)" > "$1/exit.partial"
+    mv "$1/exit.partial" "$1/exit"
+}
+
+wait_for_signal() {
+    [ $# -ge 1 ] || usage_error
+    require_valid_name "$1"
+    directory=$(run_directory "$1")
+    shift
+    success=''
+    failure=''
+    check=''
+    idle=''
+    timeout=$DEFAULT_WAIT_SECONDS
+    since=0
+    while [ $# -gt 0 ]; do
+        [ $# -ge 2 ] || usage_error
+        case $1 in
+            --for) success=$2 ;;
+            --fail) failure=$2 ;;
+            --check) check=$2 ;;
+            --idle)
+                require_number "$1" "$2"
+                idle=$2
+                ;;
+            --timeout)
+                require_number "$1" "$2"
+                timeout=$2
+                ;;
+            --since)
+                require_number "$1" "$2"
+                since=$2
+                ;;
+            *) usage_error ;;
+        esac
+        shift 2
+    done
+    require_run "$directory"
+    result=0
+    await_outcome || result=$?
+    report "$directory"
+    exit "$result"
+}
+
+# Prints why the wait ended and returns the exit code of `longrun wait`.
+await_outcome() {
+    now=$(date +%s)
+    deadline=$((now + timeout))
+    last_output=$now
+    previous_bytes=$(log_bytes "$directory")
+    while :; do
+        # Read before the log scan: lines a job writes right before it exits
+        # still have to be scanned.
+        state=$(run_state "$directory")
+        signal=$(first_signal)
+        case $signal in
+            failed:*)
+                echo "wait: $signal"
+                return "$WAIT_FAILED"
+                ;;
+            matched:*)
+                echo "wait: $signal"
+                return 0
+                ;;
+        esac
+        if [ -n "$check" ] && sh -c "$check" > /dev/null 2>&1; then
+            echo "wait: check passed: $check"
+            return 0
+        fi
+        case $state in
+            exited)
+                exited_outcome
+                return
+                ;;
+            lost)
+                echo "wait: the job is gone"
+                return "$WAIT_FAILED"
+                ;;
+        esac
+        now=$(date +%s)
+        bytes=$(log_bytes "$directory")
+        if [ "$bytes" != "$previous_bytes" ]; then
+            previous_bytes=$bytes
+            last_output=$now
+        fi
+        if [ -n "$idle" ] && [ $((now - last_output)) -ge "$idle" ]; then
+            echo "wait: no output for $(format_duration $((now - last_output)))"
+            return "$WAIT_IDLE"
+        fi
+        if [ "$now" -ge "$deadline" ]; then
+            echo "wait: nothing happened in $(format_duration "$timeout")"
+            return "$WAIT_STILL_RUNNING"
+        fi
+        sleep "$POLL_SECONDS"
+    done
+}
+
+# Prints "failed: <line>" or "matched: <line>" for the first log line that
+# matches one of the two patterns. The patterns travel through the
+# environment because `awk -v` would interpret their backslashes.
+first_signal() {
+    tail -c "+$((since + 1))" "$directory/log" |
+        SUCCESS_PATTERN=$success FAILURE_PATTERN=$failure awk '
+            ENVIRON["FAILURE_PATTERN"] != "" && $0 ~ ENVIRON["FAILURE_PATTERN"] {
+                print "failed: " $0
+                exit
+            }
+            ENVIRON["SUCCESS_PATTERN"] != "" && $0 ~ ENVIRON["SUCCESS_PATTERN"] {
+                print "matched: " $0
+                exit
+            }
+        ' | cut -c "1-$REPORTED_LINE_WIDTH"
+}
+
+exited_outcome() {
+    read -r recorded_code _ < "$directory/exit"
+    if [ -n "$success$check" ]; then
+        echo "wait: the job exited before the signal"
+        return "$WAIT_FAILED"
+    fi
+    echo "wait: the job exited"
+    [ "$recorded_code" -eq 0 ] || return "$WAIT_FAILED"
+}
+
+status() {
+    if [ $# -eq 0 ]; then
+        list_runs
+        return
+    fi
+    require_valid_name "$1"
+    directory=$(run_directory "$1")
+    require_run "$directory"
+    echo "command: $(cat "$directory/command")"
+    report "$directory"
+}
+
+list_runs() {
+    base=$(runs_base)
+    found=''
+    for directory in "$base"/*/; do
+        [ -d "$directory" ] || continue
+        directory=${directory%/}
+        found=yes
+        echo "$(basename "$directory"): $(describe_state "$directory")"
+    done
+    [ -n "$found" ] || echo "no runs in $base"
+}
+
+stop() {
+    [ $# -eq 1 ] || usage_error
+    require_valid_name "$1"
+    directory=$(run_directory "$1")
+    require_run "$directory"
+    case $(run_state "$directory") in
+        exited)
+            echo "$1: $(describe_state "$directory")"
+            return
+            ;;
+        lost)
+            fail "the supervisor of $1 is gone, so whatever it left behind has to be killed by hand: kill -- -$(cat "$directory/pid")"
+            ;;
+    esac
+    : > "$directory/stop"
+    waited=0
+    until [ -f "$directory/exit" ]; do
+        [ "$waited" -lt "$STOP_CONFIRMATION_SECONDS" ] || fail "$1 did not stop"
+        sleep "$POLL_SECONDS"
+        waited=$((waited + POLL_SECONDS))
+    done
+    echo "$1: $(describe_state "$directory")"
+}
+
+report() {
+    echo "state: $(describe_state "$1")"
+    echo "log: $1/log ($(log_bytes "$1") bytes), last $REPORTED_LOG_LINES lines:"
+    tail -n "$REPORTED_LOG_LINES" "$1/log" | cut -c "1-$REPORTED_LINE_WIDTH"
+}
+
+describe_state() {
+    started=$(cat "$1/started")
+    case $(run_state "$1") in
+        running)
+            echo "running for $(format_duration $(($(date +%s) - started)))"
+            ;;
+        exited)
+            read -r recorded_code ended < "$1/exit"
+            echo "exited $recorded_code after $(format_duration $((ended - started)))"
+            ;;
+        lost)
+            echo "lost (its supervisor died without recording an exit code)"
+            ;;
+    esac
+}
+
+# Prints "none", "running", "exited" or "lost". A lost run has no exit record
+# and no supervisor: it was killed with SIGKILL or did not survive a reboot.
+run_state() {
+    if [ ! -f "$1/started" ]; then
+        echo none
+        return
+    fi
+    if [ -f "$1/exit" ]; then
+        echo exited
+        return
+    fi
+    if [ -f "$1/pid" ] && process_exists "$(cat "$1/pid")"; then
+        echo running
+        return
+    fi
+    echo lost
+}
+
+process_exists() {
+    output=$(LC_ALL=C kill -0 "$1" 2>&1) && return 0
+    # A sandbox that forbids the signal reports "Operation not permitted",
+    # which still proves that the process exists.
+    case $output in
+        *"No such process"*) return 1 ;;
+    esac
+    return 0
+}
+
+require_run() {
+    [ "$(run_state "$1")" != none ] || fail "no run named $(basename "$1") in $(runs_base)"
+}
+
+require_number() {
+    case $2 in
+        '' | *[!0-9]*) fail "$1 takes a whole number, not '$2'" ;;
+    esac
+}
+
+require_valid_name() {
+    case $1 in
+        '' | .* | -* | *[!A-Za-z0-9._-]*)
+            fail "invalid run name '$1': use letters, digits, '.', '_' and '-'"
+            ;;
+    esac
+}
+
+run_directory() {
+    echo "$(runs_base)/$1"
+}
+
+runs_base() {
+    temporary=${TMPDIR:-/tmp}
+    echo "${LONGRUN_DIR:-${temporary%/}/runs}"
+}
+
+log_bytes() {
+    wc -c < "$1/log" | tr -d ' '
+}
+
+format_duration() {
+    if [ "$1" -ge 3600 ]; then
+        printf '%dh%02dm%02ds\n' $(($1 / 3600)) $(($1 % 3600 / 60)) $(($1 % 60))
+        return
+    fi
+    if [ "$1" -ge 60 ]; then
+        printf '%dm%02ds\n' $(($1 / 60)) $(($1 % 60))
+        return
+    fi
+    printf '%ds\n' "$1"
+}
+
+fail() {
+    echo "longrun: $1" >&2
+    exit 1
+}
+
+main "$@"
