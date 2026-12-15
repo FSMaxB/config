@@ -27,6 +27,8 @@ test("commands in command position match", () => {
     "timeout 60 nice -n 5 nohup bazel build",
     "time -p bazel build",
     "exec -a name bazel",
+    "longrun run build -- bazel build //...",
+    "longrun start build -- timeout 60 bazel build",
   ];
 
   // act
@@ -60,6 +62,8 @@ test("arguments and similar names do not match", () => {
     "timeout 5 cat bazel",
     "watch -n 1 cat bazel.log",
     "xargs -I bazel echo bazel",
+    "longrun wait build --for bazel --fail bazel",
+    "longrun stop bazel",
   ];
 
   // act
