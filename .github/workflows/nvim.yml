@@ -35,7 +35,7 @@ jobs:
         nvim: [v0.12.0, stable]
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: rhysd/action-setup-vim@v1.6.1
+      - uses: rhysd/action-setup-vim@v1.6.2
         # The action extracts into os.tmpdir() and renames into $HOME; on
         # ubuntu-26.04 /tmp is a separate filesystem, so that rename fails
         # with EXDEV. runner.temp lives under /home/runner.
