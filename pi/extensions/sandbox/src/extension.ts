@@ -29,6 +29,7 @@ import { callPrefix, PrefixedCallText, withSandboxProfiles } from "./call-line.t
 import type { CallMode, SandboxedBashDetails } from "./call-line.ts";
 import { credentialEnvironmentVariables } from "./credentials.ts";
 import { withJjShim } from "./jj-shim.ts";
+import { withEnglishLocale } from "./locale.ts";
 import { withoutPythonBytecode } from "./python-bytecode.ts";
 import { NETWORK_ENTRY_TYPE, NO_PROFILE_NETWORK, destinationKey, emptyGrants, networkConfig, networkDenialNote, parseGrants, recordGrant, recordOnceGrant, releaseOnceGrants, rememberedDecision, networkSessionGrants, serializeGrants } from "./network-grants.ts";
 import type { NetworkDecision, NetworkGrants, OnceNetworkGrants } from "./network-grants.ts";
@@ -127,7 +128,7 @@ export default function (pi: ExtensionAPI): void {
 }
 
 function sandboxedBash(cwd: string, runtime: Runtime): ToolDefinition<TSchema, SandboxedBashDetails | undefined, SandboxedBashRenderState> {
-  const spawnHook = (context: BashSpawnContext) => withSessionScratch(context, process.platform);
+  const spawnHook = (context: BashSpawnContext) => withEnglishLocale(withSessionScratch(context, process.platform));
   const sandboxed = createBashToolDefinition(cwd, { operations: runtime.operationsFor([], []), spawnHook });
   const unsandboxed = createBashToolDefinition(cwd, { spawnHook });
   const parameters = Type.Object({
