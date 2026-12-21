@@ -24,7 +24,8 @@
     "allowedDomains": [
       "proxy.golang.org",
       "sum.golang.org",
-      "oauth2.googleapis.com"
+      "oauth2.googleapis.com",
+      "cloudkms.googleapis.com"
     ],
     "allowLocalBinding": false,
     "allowUnixSockets": [],
