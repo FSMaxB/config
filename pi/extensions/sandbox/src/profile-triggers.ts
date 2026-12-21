@@ -28,10 +28,21 @@ function programNames(words: readonly string[]): string[] {
   const start = words.findIndex((word) => !ASSIGNMENT.test(word) && !KEYWORDS.has(word));
   if (start === -1) return [];
   const name = basename(words[start]);
+  const argumentWords = words.slice(start + 1);
+  if (SEPARATOR_WRAPPERS.has(name)) return [name, ...programNames(afterSeparator(argumentWords))];
   const wrapper = WRAPPERS.get(name);
   if (wrapper === undefined) return [name];
-  const wrapped = wrappedCommand(words.slice(start + 1), wrapper);
+  const wrapped = wrappedCommand(argumentWords, wrapper);
   return [name, ...(wrapper.runs === "shell" ? commandNames(wrapped.join(" ")) : programNames(wrapped))];
+}
+
+// Wrappers that take their command only after a `--` word: `longrun run <name> -- <command>`.
+// Without that word they run nothing, as in `longrun wait <name> --for <regex>`.
+const SEPARATOR_WRAPPERS: ReadonlySet<string> = new Set(["longrun"]);
+
+function afterSeparator(words: readonly string[]): readonly string[] {
+  const separator = words.indexOf("--");
+  return separator === -1 ? [] : words.slice(separator + 1);
 }
 
 // Option lists from the macOS, GNU coreutils/findutils and procps-ng usage texts.
