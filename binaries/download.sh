@@ -2,7 +2,7 @@
 
 set -euxo pipefail
 
-STARSHIP_VERSION="1.28.0"
+STARSHIP_VERSION="1.28.1"
 STARSHIP_BASE_URL="https://github.com/starship/starship/releases/download/v${STARSHIP_VERSION}"
 
 ZELLIJ_VERSION="0.46.1"
@@ -23,10 +23,10 @@ TUICR_BASE_URL="https://github.com/agavra/tuicr/releases/download/v${TUICR_VERSI
 CRIT_VERSION="0.25.1"
 CRIT_BASE_URL="https://github.com/tomasz-tomczyk/crit/releases/download/v${CRIT_VERSION}"
 
-FZF_VERSION="0.75.0"
+FZF_VERSION="0.76.0"
 FZF_BASE_URL="https://github.com/junegunn/fzf/releases/download/v${FZF_VERSION}"
 
-ATUIN_VERSION="18.28.0"
+ATUIN_VERSION="18.29.0"
 ATUIN_BASE_URL="https://github.com/atuinsh/atuin/releases/download/v${ATUIN_VERSION}"
 
 # Every tool spells the same platform differently, and bat, jj and tuicr publish no
