@@ -5,10 +5,9 @@ import { expandHome } from "./path-resolution.ts";
 
 export type RealPath = (path: string) => string;
 
-/** Mirrors the file tools: strips a leading `@`, expands `~`, resolves against cwd. */
+/** Mirrors the file tools: expands `~` and resolves against cwd. */
 export function resolveToolPath(rawPath: string, cwd: string, home: string = homedir()): string {
-  const withoutAt = rawPath.startsWith("@") ? rawPath.slice(1) : rawPath;
-  const expanded = expandHome(withoutAt, home);
+  const expanded = expandHome(rawPath, home);
   return isAbsolute(expanded) ? expanded : resolve(cwd, expanded);
 }
 

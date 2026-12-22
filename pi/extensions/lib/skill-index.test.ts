@@ -65,7 +65,7 @@ test("buildSkillIndex maps project scope to repo and user and temporary scope to
   ]);
 });
 
-test("skillLoadForReadPath matches SKILL.md via absolute, relative, @-prefixed and symlinked paths", () => {
+test("skillLoadForReadPath matches SKILL.md via absolute, relative and symlinked paths", () => {
   // arrange
   const index = buildSkillIndex(commands, realPath);
   const cwd = "/home/u/config";
@@ -74,13 +74,11 @@ test("skillLoadForReadPath matches SKILL.md via absolute, relative, @-prefixed a
   const loads = [
     skillLoadForReadPath(index, "/home/u/config/pi/skills/planning/SKILL.md", cwd, realPath),
     skillLoadForReadPath(index, "pi/skills/planning/SKILL.md", cwd, realPath),
-    skillLoadForReadPath(index, "@pi/skills/planning/SKILL.md", cwd, realPath),
     skillLoadForReadPath(index, "/home/u/.pi/agent/skills/vcs/SKILL.md", cwd, realPath),
   ];
 
   // assert
   assert.deepEqual(loads, [
-    { kind: "skill", skill: planning },
     { kind: "skill", skill: planning },
     { kind: "skill", skill: planning },
     { kind: "skill", skill: vcs },
