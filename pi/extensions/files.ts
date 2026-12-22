@@ -65,7 +65,7 @@ export default function (pi: ExtensionAPI): void {
   registerToolWithGuidelines(
     pi,
     withNote(
-      gatedTool(createWriteToolDefinition(cwd), "write"),
+      gatedTool(createWriteToolDefinition(cwd), "write", { target: "creatable" }),
       "Use write only for new files or complete rewrites.",
     ),
   );
@@ -79,42 +79,28 @@ export default function (pi: ExtensionAPI): void {
   registerToolWithGuidelines(
     pi,
     withNote(
-      gatedTool(lsDefinition(cwd), "read", PathResolution.Follow, "children"),
+      gatedTool(lsDefinition(cwd), "read", { scope: "children" }),
       'Before a potentially broad ls operation, use output="count" to measure it; do not shell out to ls plus wc -l. Pass limit to change the returned entry cap in results mode.',
     ),
   );
   registerToolWithGuidelines(
     pi,
     withNote(
-      gatedTool(
-        findDefinition(cwd),
-        "read",
-        PathResolution.Follow,
-        "recursive",
-      ),
+      gatedTool(findDefinition(cwd), "read", { scope: "recursive" }),
       'Before a potentially broad find operation, use output="count" to measure it; do not shell out to find or fd plus wc -l.',
     ),
   );
   registerToolWithGuidelines(
     pi,
     withNote(
-      gatedTool(
-        grepDefinition(cwd),
-        "read",
-        PathResolution.Follow,
-        "recursive",
-      ),
+      gatedTool(grepDefinition(cwd), "read", { scope: "recursive" }),
       'Before a potentially broad grep operation, use output="count" to measure it; do not shell out to grep or rg plus wc -l.',
     ),
   );
   registerToolWithGuidelines(
     pi,
     withNote(
-      gatedTool(
-        deleteDefinition(),
-        "write",
-        PathResolution.PreserveFinalSymlink,
-      ),
+      gatedTool(deleteDefinition(), "write", { resolution: PathResolution.PreserveFinalSymlink }),
       "Use delete to remove a file instead of shelling out to rm.",
     ),
   );

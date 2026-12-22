@@ -1,15 +1,13 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
   fuzzyFilter,
 } from "@earendil-works/pi-tui";
-import type {
-  AutocompleteItem,
-  AutocompleteProvider,
-} from "@earendil-works/pi-tui";
+import type { AutocompleteProvider } from "@earendil-works/pi-tui";
+import { mentionItem } from "./lib/file-mention.ts";
 import { createLineSplitter } from "./lib/lines.ts";
 
 // Keeps a scan of a home directory bounded; a project tree stays far below it.
@@ -126,7 +124,7 @@ function createProvider(
       // eslint-disable-next-line unicorn/no-null, @typescript-eslint/no-unnecessary-condition -- pi's autocomplete API treats null as "no suggestions"; the signal can abort while rank awaits
       if (options.signal.aborted || ranked.length === 0) return null;
 
-      return { items: ranked.map(toItem), prefix: `@${query}` };
+      return { items: ranked.map(mentionItem), prefix: `@${query}` };
     },
 
     applyCompletion(lines, cursorLine, cursorCol, item, prefix) {
@@ -202,14 +200,4 @@ async function rankInProcess(
   query: string,
 ): Promise<string[]> {
   return fuzzyFilter([...paths], query, (path) => path).slice(0, MAX_SUGGESTIONS);
-}
-
-function toItem(path: string): AutocompleteItem {
-  const isDirectory = path.endsWith("/");
-  const name = basename(path);
-  return {
-    value: path.includes(" ") ? `@"${path}"` : `@${path}`,
-    label: isDirectory ? `${name}/` : name,
-    description: isDirectory ? path.slice(0, -1) : path,
-  };
 }

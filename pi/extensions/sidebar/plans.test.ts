@@ -21,9 +21,10 @@ test("planPathForToolPath returns the path of a Markdown file in a cwd-slug dire
   assert.equal(result, plan);
 });
 
-test("planPathForToolPath resolves relative and @-prefixed paths against cwd", () => {
+test("planPathForToolPath resolves relative paths against cwd and keeps a leading @ in the name", () => {
   // arrange
   const cwd = `${root}/Users-u-config`;
+  const prefixedPlan = `${cwd}/@20261116-1401-sidebar.md`;
 
   // act
   const relative = planPathForToolPath(root, "20261116-1401-sidebar.md", cwd, realPath);
@@ -31,7 +32,7 @@ test("planPathForToolPath resolves relative and @-prefixed paths against cwd", (
 
   // assert
   assert.equal(relative, plan);
-  assert.equal(prefixed, plan);
+  assert.equal(prefixed, prefixedPlan);
 });
 
 test("planPathForToolPath follows a symlink to its target", () => {
