@@ -57,7 +57,7 @@
     "enabled": true
   },
   "extensionChangelogVersions": {
-    "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.48.0"
+    "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.49.0"
   },
   "notices": {
     "cacheMisses": true,
