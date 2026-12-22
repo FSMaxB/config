@@ -1,6 +1,6 @@
 import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, join, sep } from "node:path";
 import type { ExtensionAPI, ExtensionContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "typebox";
@@ -8,9 +8,10 @@ import { covers, coveredProtectedSelectors, defaultAllowed, denyNote, emptyRules
 import type { AccessMode, PathSelector, PathRule, RuleSets, RuleTier, SerializedStoredRules, StoredRules } from "./path-permission-rules.ts";
 import { AgentMode, storeForMode } from "./agent-mode.ts";
 import type { PathRuleStore } from "./agent-mode.ts";
-import { expandHome, PathResolution, resolveOperationPath } from "./path-resolution.ts";
+import { anchorPath, expandHome, PathResolution, resolveOperationPath } from "./path-resolution.ts";
 export { PathResolution } from "./path-resolution.ts";
 import { readStoredRules, transaction } from "./path-rule-store.ts";
+import { assertEntryExists, existingSpelling } from "./path-spelling.ts";
 import { contains, findRepositoryRoot, isVcsInternal, memoryDirectory, resolveThroughSymlinks } from "./repo.ts";
 import { latestCustomData } from "./session-entries.ts";
 import { serialize } from "./ui-queue.ts";
@@ -40,10 +41,13 @@ export function restoreSessionPathRules(sessionManager: { getEntries(): readonly
 export function activeSessionPathGrants(): SessionGrant[] { return sessionGrantsFromRules(state.sessions[activePathRuleStore()]); }
 
 // Every gated tool takes the path it works on in a `path` parameter.
-export function gatedTool<TParameters extends TSchema, TDetails>(definition: ToolDefinition<TParameters, TDetails>, mode: AccessMode, resolution: PathResolution = PathResolution.Follow, scope: GatedScope = "root"): ToolDefinition<TParameters, TDetails> {
+export function gatedTool<TParameters extends TSchema, TDetails>(definition: ToolDefinition<TParameters, TDetails>, mode: AccessMode, { resolution = PathResolution.Follow, scope = "root", target = "existing" }: GateOptions = {}): ToolDefinition<TParameters, TDetails> {
   return { ...definition, async execute(toolCallId, parameters, signal, onUpdate, context) {
-    const path = isRecord(parameters) ? stringProperty(parameters, "path") : undefined;
-    const authorization = await authorizeRoot(path ?? context.cwd, mode, context, resolution);
+    const requested = (isRecord(parameters) ? stringProperty(parameters, "path") : undefined) ?? context.cwd;
+    const path = target === "existing" ? await existingSpelling(requested, context.cwd) : requested;
+    const authorization = await authorizeRoot(path, mode, context, resolution);
+    // pi's tools try other spellings of a missing path, which would open a file the rules never checked.
+    if (target === "existing") await assertEntryExists(authorization.operationPath);
     if (scope !== "root") {
       const { preflightPath } = await import("./path-preflight.ts");
       await preflightPath(authorization, scope, signal);
@@ -51,10 +55,13 @@ export function gatedTool<TParameters extends TSchema, TDetails>(definition: Too
     return await definition.execute(toolCallId, { ...parameters, path: authorization.operationPath }, signal, onUpdate, context);
   } };
 }
+export interface GateOptions { resolution?: PathResolution; scope?: GatedScope; target?: GatedTarget }
+// Whether the tool needs an entry at the path or may create one there.
+export type GatedTarget = "existing" | "creatable";
 export type GatedScope = "root" | "children" | "recursive";
 export async function authorizeRoot(target: string, mode: AccessMode, context: ExtensionContext, resolution: PathResolution = PathResolution.Follow): Promise<PathAuthorization> {
   if (state.inherited.kind === "invalid") throw new Error("The inherited child path policy is invalid; path tools are disabled.");
-  const anchored = anchorTarget(target, context.cwd);
+  const anchored = anchorPath(target, context.cwd);
   const resolved = await resolveThroughSymlinks(anchored);
   const operationPath = await resolveOperationPath(anchored, resolution);
   const checkedPaths = [...new Set([resolved, operationPath])];
@@ -205,7 +212,6 @@ function scopeLabel(selector: PathSelector, mode: AccessMode, protectedSelectors
 }
 
 async function grantRootFor(path: string): Promise<string> { const stats = await stat(path).catch(() => undefined); return findRepositoryRoot(stats?.isDirectory() ? path : dirname(path)); }
-function anchorTarget(target: string, cwd: string): string { return resolve(cwd, expandHome(target)); }
 function assertWritablePath(path: string, mode: AccessMode): void { if (mode === "write" && isVcsInternal(path)) throw new Error(`${path} is inside a version control directory. Reading and searching .git and .jj is fine, but writing to them is not.`); }
 function deniedError(path: string, mode: AccessMode, note: string | undefined): Error { return new Error(`${path} is denied for ${mode} access by the path rules.${userReason(note)} Do not retry this path and do not route around it with a different tool.${readOnlyRepositoryNotice(mode, currentAgentMode())}`); }
 

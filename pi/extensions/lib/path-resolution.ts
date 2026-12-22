@@ -15,6 +15,11 @@ export async function resolveThroughSymlinks(target: string): Promise<string> {
   return await resolvePath(resolve(expandHome(target)), new Set());
 }
 
+/** `target` as an absolute path: `~` expanded and anchored at `cwd`, symlinks left alone. */
+export function anchorPath(target: string, cwd: string): string {
+  return resolve(cwd, expandHome(target));
+}
+
 export function expandHome(path: string, home: string = homedir()): string {
   return path === "~" || path.startsWith(`~${sep}`)
     ? join(home, path.slice(1))
