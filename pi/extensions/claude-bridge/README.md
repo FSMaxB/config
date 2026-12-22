@@ -34,7 +34,7 @@ The extension lives in `~/config/pi/extensions/claude-bridge/`, which `install.s
 
 `npm test` runs offline unit tests and `npm run typecheck` runs `tsc`. `npm run test:int` is separate; it needs a logged-in Claude account and the `pi` binary on `PATH`. Restart Pi after changing extension files.
 
-Fable 5.2 requires [Claude Code 2.1.322 or later](https://code.claude.com/docs/en/model-config#work-with-fable) (2.1.319 does not know the model and gives it a 200k window); the bundled CLI of SDK 0.3.322 is 2.1.322. An executable chosen through `pathToClaudeCodeExecutable` must meet the same minimum. Account access and usage-credit requirements still apply.
+Fable 5.2 requires [Claude Code 2.1.322 or later](https://code.claude.com/docs/en/model-config#work-with-fable) (2.1.319 does not know the model and gives it a 200k window); Opus 5.6 and Sonnet 5.6 need a newer one still, since 2.1.322 does not know them either; the bundled CLI of SDK 0.3.355 is 2.1.355. An executable chosen through `pathToClaudeCodeExecutable` must meet the same minimums. Account access and usage-credit requirements still apply.
 
 ## Features
 

@@ -67,11 +67,11 @@ support is clamped to the nearest one it does.
 
 | Level | Anthropic (`effort`) | OpenAI (`reasoning.effort`) | Google (`thinking_level`) |
 | --- | --- | --- | --- |
-| `off` / `minimal` | Opus 5.5 and Fable 5.2 always think, so this clamps up. Haiku 5.5 and Sonnet 5.5 accept thinking off at `high` or below (`disabled` and `between_tools` respectively) | `none` (GPT-6.1 Terra, GPT-6 Sol and Luna; GPT-6.1 Sol and Astra require at least `low`) / `minimal` (supported GPT-5.x models; GPT-6 maps to `low`) | `minimal` (Flash-Lite, some Flash) |
+| `off` / `minimal` | Opus 5.6, Sonnet 5.6 and Fable 5.2 always think, so this clamps up. Haiku 5.5 accepts thinking off at `high` or below | `none` (GPT-6.1 Terra, GPT-6 Sol and Luna; GPT-6.1 Sol and Astra require at least `low`) / `minimal` (supported GPT-5.x models; GPT-6 maps to `low`) | `minimal` (Flash-Lite, some Flash) |
 | `low` | Most efficient; "simpler tasks ... such as subagents". On Haiku 5.5: chat, short tool tasks, high-volume requests; in long agent prompts it may skip a search, stop early, or skip a check | Tool use, search, execution-oriented coding | `low` |
-| `medium` | Balanced; default on Opus 5.5 and Haiku 5.5 | Default for most workloads; agentic coding, research | `medium` (Flash default) |
-| `high` | Default on Fable, Sonnet, older Opus. On Haiku 5.5: knowledge work, longer agent tasks, strict instruction following | Hard reasoning, complex debugging | `high` (Pro default) |
-| `xhigh` | Long-horizon work; native only on Fable 5.x, Opus 4.7+, Sonnet 5+, Haiku 5.5; clamps to `high` elsewhere. On Haiku 5.5 compare against Sonnet 5.5 first | Long runs; only with evals showing a gain | clamps to `high` |
+| `medium` | Balanced; default on Opus 5.6, Sonnet 5.6 and Haiku 5.5 | Default for most workloads; agentic coding, research | `medium` (Flash default) |
+| `high` | Default on Fable 5.2, Sonnet 5 and Opus 4.8. On Haiku 5.5: knowledge work, longer agent tasks, strict instruction following | Hard reasoning, complex debugging | `high` (Pro default) |
+| `xhigh` | Long-horizon work; native only on Fable 5.x, Opus 4.7+, Sonnet 5+, Haiku 5.5; clamps to `high` elsewhere. On Haiku 5.5 compare against Sonnet 5.6 first | Long runs; only with evals showing a gain | clamps to `high` |
 | `max` | No token constraint; often overthinks structured tasks | Only if `xhigh` measurably falls short | clamps to `high` |
 
 Effort applies to every output token, not only thinking: at `low` a model
@@ -138,7 +138,7 @@ only sensible "cheap" option, and the session model is the ceiling.
 ## Sources
 
 Anthropic sources checked 2026-10-08 (Haiku 5.5 release), models
-overview rechecked 2026-11-16 (Fable 5.2); OpenAI
+overview, effort and pricing rechecked 2026-12-22 (Opus 5.6 and Sonnet 5.6); OpenAI
 model selection and GPT-6.1 Terra sources checked 2026-10-27 (other OpenAI
 sources checked 2026-09-30); Google sources checked 2026-09-29.
 

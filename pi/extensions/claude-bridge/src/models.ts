@@ -5,24 +5,24 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 
 export const FABLE_5_2_MODEL_ID = "claude-fable-5-2";
 // Opus 4.8 is both a selectable model and the configured safety-fallback target for the Claude 5
-// primaries whose classifiers can decline a turn (Fable 5.2, Opus 5.5).
+// primaries whose classifiers can decline a turn (Fable 5.2, Opus 5.6).
 export const FABLE_FALLBACK_MODEL_ID = "claude-opus-4-8";
 // Not selectable: Claude Code reroutes bio and frontier_llm refusals of those primaries to Opus 5 on
 // its own, so it only needs a label for the fallback notice.
 export const OPUS_5_MODEL_ID = "claude-opus-5";
-export const OPUS_5_5_MODEL_ID = "claude-opus-5-5";
-export const SONNET_5_5_MODEL_ID = "claude-sonnet-5-5";
-// Sonnet 5 is both a selectable model and the safety-fallback target for Sonnet 5.5.
+export const OPUS_5_6_MODEL_ID = "claude-opus-5-6";
+export const SONNET_5_6_MODEL_ID = "claude-sonnet-5-6";
+// Sonnet 5 is both a selectable model and the safety-fallback target for Sonnet 5.6.
 export const SONNET_5_MODEL_ID = "claude-sonnet-5";
 export const HAIKU_5_5_MODEL_ID = "claude-haiku-5-5";
 // Haiku 4.5 is both a selectable model and the safety-fallback target for Haiku 5.5.
 export const HAIKU_4_5_MODEL_ID = "claude-haiku-4-5";
 
 export function fallbackModelForPrimaryModel(modelId: string): string | undefined {
-	if (modelId === FABLE_5_2_MODEL_ID || modelId === OPUS_5_5_MODEL_ID) {
+	if (modelId === FABLE_5_2_MODEL_ID || modelId === OPUS_5_6_MODEL_ID) {
 		return FABLE_FALLBACK_MODEL_ID;
 	}
-	if (modelId === SONNET_5_5_MODEL_ID) {
+	if (modelId === SONNET_5_6_MODEL_ID) {
 		return SONNET_5_MODEL_ID;
 	}
 	if (modelId === HAIKU_5_5_MODEL_ID) {
@@ -33,9 +33,9 @@ export function fallbackModelForPrimaryModel(modelId: string): string | undefine
 
 export const MODEL_IDS_IN_ORDER = [
 	FABLE_5_2_MODEL_ID,
-	OPUS_5_5_MODEL_ID,
+	OPUS_5_6_MODEL_ID,
 	FABLE_FALLBACK_MODEL_ID,
-	SONNET_5_5_MODEL_ID,
+	SONNET_5_6_MODEL_ID,
 	SONNET_5_MODEL_ID,
 	HAIKU_5_5_MODEL_ID,
 	HAIKU_4_5_MODEL_ID,
@@ -51,9 +51,9 @@ const FALLBACK_MODELS: Partial<Record<string, BridgeModelMetadata>> = {
 		contextWindow: 1000000,
 		maxTokens: 128000,
 	},
-	[OPUS_5_5_MODEL_ID]: {
-		id: OPUS_5_5_MODEL_ID,
-		name: "Claude Opus 5.5",
+	[OPUS_5_6_MODEL_ID]: {
+		id: OPUS_5_6_MODEL_ID,
+		name: "Claude Opus 5.6",
 		reasoning: true,
 		thinkingLevelMap: { xhigh: "xhigh", max: "max" },
 		input: ["text", "image"],
@@ -69,9 +69,9 @@ const FALLBACK_MODELS: Partial<Record<string, BridgeModelMetadata>> = {
 		contextWindow: 1000000,
 		maxTokens: 128000,
 	},
-	[SONNET_5_5_MODEL_ID]: {
-		id: SONNET_5_5_MODEL_ID,
-		name: "Claude Sonnet 5.5",
+	[SONNET_5_6_MODEL_ID]: {
+		id: SONNET_5_6_MODEL_ID,
+		name: "Claude Sonnet 5.6",
 		reasoning: true,
 		thinkingLevelMap: { xhigh: "xhigh", max: "max" },
 		input: ["text", "image"],
